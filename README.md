@@ -8,11 +8,12 @@ Extract the complete Windows release and run **IronHandsForge.exe**. Keep its ap
 
 The launcher opens a local browser page. Keep its console running; closing it or pressing Ctrl+C stops only the server it created. Linux source/package support uses the same portable resource library; see [Linux](docs/linux.md).
 
-## Armour studio - v0.5.0
+## Armour studio - v0.5.1
 
 - **One active marine.** The former five-character draft is migrated to one marine after an immutable backup is written. Existing IHF1 codes remain readable. Importing an old squad opens its first marine; the original code is unchanged.
 - **Body frame and armour are independent.** Choose Tactical, Assault, Vanguard, Bulwark, Heavy, Sniper or Techmarine as the target rig. Compatible, fully resolved parts from the other frames are listed in their ordinary armour sections, with their source class. Source-owned Terminator armour is exclusive to the Terminator frame.
 - **Iron Hands parts appear in the normal lists.** Chapter armour, helmets, pauldrons, gauntlets, greaves, backpack, tabard and servo-arm are tagged and named. Use the Iron Hands filter to find them. There is no separate equip-set button.
+- **60 Custom STL helmets.** Filter the Helm list by `Custom STL`. Choose from 44 helmets for Tactical and 16 for the Astartes Terminator frame. Each helmet is included in the offline library and can be exported to Blender.
 - **Game-style armour navigation.** The Astartes menu order is Helm, Accessories, Pauldrons, Breastplate, Cloak, Wargear, Head, Gauntlets, Greaves and Tabard. Native and mod parts share their corresponding source sections. Backpack is beside Chest in Breastplate; the native Wargear subslots remain together.
 - **Fixed Chapter and Company heraldry.** Chapter applies to the left pauldron. Company applies to the right, with all ten native Iron Hands clan-company emblems. Each side keeps its own three-colour palette. Sculpted or source-forbidden shoulders show their compatibility reason.
 - **Full accessory catalogue.** Helmet ornaments, laurels, hoods, faceplates, capes, heads, tabards and class equipment remain independent. Imported source choices are retained for later manual curation; unavailable source references are explicitly disabled.
@@ -62,4 +63,4 @@ Selecting a Body Frame loads that class's complete starting outfit, including em
 
 ### Local iteration versions
 
-Current version: **0.5.0**. Historical local builds retain their canonical versions 0.4.1-0.4.6; see [version policy](docs/version-policy.md). Names containing guardsman, astropath, comissar or commissar are excluded from the active parts catalogue.
+Current version: **0.5.1**. Historical local builds retain their canonical versions 0.4.1-0.4.6; see [version policy](docs/version-policy.md). Names containing guardsman, astropath, comissar or commissar are excluded from the active parts catalogue.

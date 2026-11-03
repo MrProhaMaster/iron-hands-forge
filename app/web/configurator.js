@@ -65,6 +65,11 @@ function focusPart(){const box=new THREE.Box3();for(const m of allMeshes(model))
 function updateVisibility(){for(const m of allMeshes(model))m.visible=!$('isolate').checked||m.userData.forgeSlot===category;dirty=true}
 function updatePaint(){
  for(const mesh of allMeshes(model))for(const mat of Array.isArray(mesh.material)?mesh.material:[mesh.material]){
+  if(mat.userData.forgeCustomSTL){
+   mat.wireframe=$('wireframe').checked;
+   if(mat.userData.forgeCustomSTLArmour)mat.color.set(resolveAppearance(soldier(),'HELMET','armor').color);
+   continue;
+  }
   if(mat.userData.forgeDecal||mesh.userData.forgeDecal||mat.userData.forgeInvisibleDecal)continue;
   const role=roleFor(mesh,mat),look=resolveAppearance(soldier(),mesh.userData.forgeSlot||'',role);
   mat.color.set(look.color);mat.metalness=look.metallic;mat.roughness=look.roughness;mat.opacity=look.opacity;mat.transparent=look.opacity<1;mat.depthWrite=look.opacity===1;mat.wireframe=$('wireframe').checked;
@@ -89,7 +94,7 @@ async function loadModel({resetCamera=false}={}){
   const preview=await post('/api/preview',{recipe:recipe()});if(serial!==loadSerial||context!==libraryContext)return;
   const gltf=await loader().loadAsync(preview.url);if(serial!==loadSerial||context!==libraryContext){dispose(gltf.scene);return}
   const next=gltf.scene;next.userData.servoPoseApplied=(gltf.parser.json.nodes||[]).some(n=>n.extras?.forgeServoStartupPose===true);next.updateMatrixWorld(true);
-  next.traverse(o=>{if(o.isSkinnedMesh){o.frustumCulled=false;eightInfluenceSkinning.prepareMesh(o)}if(o.isMesh){o.userData.forgeSlot=o.userData.forgeSlot||gltf.parser.json.meshes?.[gltf.parser.associations.get(o)?.meshes]?.extras?.forgeSlot||'';o.userData.sourceName=o.userData.source_name||o.name;o.castShadow=true;o.receiveShadow=true;for(const m of Array.isArray(o.material)?o.material:[o.material]){m.userData.sourceMaterial=m.userData.sourceMaterial||m.name;m.userData.forgeDecal=!!m.map||!!m.userData.forgeDecal}}});
+  next.traverse(o=>{if(o.isSkinnedMesh){o.frustumCulled=false;eightInfluenceSkinning.prepareMesh(o)}if(o.isMesh){o.userData.forgeSlot=o.userData.forgeSlot||gltf.parser.json.meshes?.[gltf.parser.associations.get(o)?.meshes]?.extras?.forgeSlot||'';o.userData.sourceName=o.userData.source_name||o.name;o.castShadow=true;o.receiveShadow=true;for(const m of Array.isArray(o.material)?o.material:[o.material]){m.userData.sourceMaterial=m.userData.sourceMaterial||m.name;m.userData.forgeDecal=!!m.userData.forgeDecal||(!m.userData.forgeCustomSTL&&!!m.map)}}});
   if(mixer){mixer.stopAllAction();mixer.uncacheRoot(model);mixer=null}walkAction=null;walkRest=[];walkPlaying=false;if(model){scene.remove(model);dispose(model)}model=next;scene.add(model);
   let calibration=calibrations.get(currentClass.id);
   if(calibration){model.rotation.x=calibration.rotation;model.scale.setScalar(calibration.scale);model.position.copy(calibration.position)}
@@ -130,7 +135,7 @@ let observer;
 function showOptions(){
  const slot=currentSlot();if(!slot)return;const serial=++thumbSerial;observer?.disconnect();
  const query=$('part-search').value.trim().toLowerCase(),source=$('part-source').value;
- const filtered=slot.options.filter(o=>(usable(o)||o.forgeUnavailable)&&(!query||(optionLabel(o)+' '+(o.forgeAstartes?' Astartes ':' ')+o.id+' '+classLabel(o.sourceClassId||o.forgeCrossClass?.classId||currentClass.id)).toLowerCase().includes(query))&&(source==='all'||source==='astartes'&&!!o.forgeAstartes||source==='iron-hands'&&(o.tags?.includes('iron-hands')||/iron_hands|bionic/i.test(o.id))||source==='native'&&!o.forgeCrossClass));
+ const filtered=slot.options.filter(o=>(usable(o)||o.forgeUnavailable)&&(!query||(optionLabel(o)+' '+(o.forgeAstartes?' Astartes ':' ')+' '+(o.sourceLabel||'')+o.id+' '+classLabel(o.sourceClassId||o.forgeCrossClass?.classId||currentClass.id)).toLowerCase().includes(query))&&(source==='all'||source==='astartes'&&!!o.forgeAstartes||source==='iron-hands'&&(o.tags?.includes('iron-hands')||/iron_hands|bionic/i.test(o.id))||source==='custom-stl'&&o.tags?.includes('custom-stl')||source==='native'&&!o.forgeCrossClass&&!o.tags?.includes('custom-stl')));
  const rows=deduplicateOptionsByName(filtered,{selectedId:soldier().selection[slot.id]});
  const pageSize=12,totalPages=Math.max(1,Math.ceil(rows.length/pageSize));page=Math.min(page,totalPages-1);
  $('part-heading').textContent=slotLabel(slot.id,slot.label);$('part-count').textContent=rows.length+' variants';$('parts-page').textContent=(page+1)+' / '+totalPages;$('parts-prev').disabled=page===0;$('parts-next').disabled=page+1===totalPages;
@@ -138,7 +143,7 @@ function showOptions(){
   const b=document.createElement('button');b.type='button';b.className='part-card';b.setAttribute('aria-pressed',String(soldier().selection[slot.id]===option.id));b.dataset.optionId=option.id;const unavailable=!!option.forgeUnavailable;b.disabled=unavailable;if(unavailable)b.title=[option.unavailableReason||option.reason||'The source model is unavailable.',...(option.missingSelectors||[])].join('\n');
   const empty=!hasPartGeometry(option);const image=document.createElement('div');image.className='thumb-empty';image.textContent=unavailable?'Unavailable':empty?'NONE':'Load preview';b.append(image);
   const label=document.createElement('span');label.className='label';label.textContent=optionLabel(option);b.append(label);
-  const origin=document.createElement('small');origin.textContent=(option.tags?.includes('iron-hands')?'IRON HANDS | ':'')+(option.forgeAstartes?'ASTARTES':classLabel(option.sourceClassId||option.forgeCrossClass?.classId||currentClass.id));if(unavailable){const note=document.createElement('small');note.textContent='Unavailable in source';b.append(note);}b.append(origin);
+  const origin=document.createElement('small');origin.textContent=(option.tags?.includes('iron-hands')?'IRON HANDS | ':'')+(option.tags?.includes('custom-stl')?'Custom STL':option.forgeAstartes?'ASTARTES':classLabel(option.sourceClassId||option.forgeCrossClass?.classId||currentClass.id));if(unavailable){const note=document.createElement('small');note.textContent='Unavailable in source';b.append(note);}b.append(origin);
   b.onclick=async()=>{const previous=soldier().selection[slot.id],beforeAppearance=structuredClone(soldier().appearance);let cleared=false;soldier().selection[slot.id]=option.id;if(['LEFT_PAULDRON','RIGHT_PAULDRON'].includes(slot.id)&&soldier().appearance?.decals?.[slot.id]&&!heraldryCompatibility(option,slot.id).supported){delete soldier().appearance.decals[slot.id];cleared=true}for(const c of $('part-grid').children)c.setAttribute('aria-pressed',String(c===b));updateSelectionText();syncHeraldry();try{await loadModel();if(cleared)setStatus('The selected pauldron has no editable emblem area. Its painted emblem was cleared.');persist()}catch{soldier().selection[slot.id]=previous;soldier().appearance=beforeAppearance;showOptions();syncHeraldry()}};
   return{b,image,option,empty,unavailable};
  });

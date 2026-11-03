@@ -1,9 +1,9 @@
 {
   "schema": "iron-hands-forge-release-policy-v1",
   "iterationSeries": "0.5",
-  "publication": "explicit-user-approved-0.5.0",
+  "publication": "explicit-user-approved-0.5.1",
   "stableReleaseRequiresExplicitUserApproval": true,
-  "reservedStableRelease": "0.5.0",
+  "reservedStableRelease": "0.5.1",
   "decidedOn": "2026-10-30",
   "historicalRenames": {
     "0.5.0": "0.4.1",
@@ -12,9 +12,10 @@
     "0.6.2": "0.4.4",
     "0.6.3": "0.4.5"
   },
-  "approvedStableVersion": "0.5.0",
-  "approvedOn": "2026-10-30",
-  "approval": "Explicit user command to recheck Windows EXE and native Linux, then publish 0.5.0",
+  "approvedStableVersion": "0.5.1",
+  "approvedOn": "2026-11-03",
+  "approval": "Explicit user command to add reviewed Custom STL helmets and publish Forge 0.5.1",
   "localReviewCompletedOn": "2026-10-31",
-  "publicationReconfirmedOn": "2026-10-31"
+  "publicationReconfirmedOn": "2026-11-03",
+  "approvedResourcePayloadFiles": 191
 }

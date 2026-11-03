@@ -22,3 +22,7 @@ The checked upstream checkouts contain no LICENSE file. Iron Hands Forge's MIT l
 **Game resources**
 
 The application distribution includes a prepared armour library containing models, catalogues, and animation clips derived from Space Marine 2. These prepared resources are separate from the public Git source and retain their original rights; they are not covered by the project MIT licence. Raw game archives and extractor binaries are not included. IHF1 codes contain selections and colours, not model data. Rights to Warhammer 40,000, Space Marine 2, and related game materials remain with their respective rights holders.
+
+**Custom STL helmets**
+
+The Custom STL library adapts models from [Custom 1/18 Manos de Hierro Cascas y Espadas by The_Mod](https://cults3d.com/en/3d-model/various/custom-1-18-manos-de-hierro-cascas-y-espadas) and the [Mk7 Helmet Builder](https://cults3d.com/en/3d-model/game/1-18-mk7-helmet-builder) and [Terminator Helmet Builder](https://cults3d.com/en/3d-model/game/1-18-terminator-helmet-builder) by RobotGuyRick. The original designs are not covered by the Forge MIT licence. The application uses prepared GLB assets; the original STL files and source archives are not bundled.

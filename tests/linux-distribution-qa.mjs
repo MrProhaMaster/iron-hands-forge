@@ -1,5 +1,5 @@
 // Native acceptance for a test-owned extraction of the actual Linux release archive.
-// --browser runs the 0.5.0 release UI and seven native bionic checks against the relocated application.
+// --browser runs the current release UI and seven native bionic checks against the relocated application.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -153,7 +153,7 @@ try {
   const version = json(path.join(directory, 'package.json')).version;
   assert.equal(execFileSync(path.join(directory, 'runtime/node'), ['--version'], {encoding: 'utf8'}).trim(), 'v24.19.0');
   const payload = verifyBundle(path.join(directory, 'data'));
-  assert.equal(payload.classes, 7); assert.equal(payload.files, 119); assert.equal(payload.astartes.ready, true); assert.equal(payload.astartes.profiles, 3); assert.equal(payload.appVersion, version);
+  assert.equal(payload.classes, 7); assert.equal(payload.files, json(path.join(directory, 'shared/release-policy.json')).approvedResourcePayloadFiles); assert.equal(payload.astartes.ready, true); assert.equal(payload.astartes.profiles, 3); assert.equal(payload.appVersion, version);
   const baselineFile=process.env.FORGE_WINDOWS_BUNDLE_MANIFEST;
   if(baselineFile)assert.deepEqual(json(path.join(directory,'data/bundle-manifest.json')).files,json(baselineFile).files,'Linux resource bytes/hashes must match the verified Windows release exactly.');
   report.resources = payload;

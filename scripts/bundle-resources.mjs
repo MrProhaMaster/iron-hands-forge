@@ -7,6 +7,7 @@ const {loadBionicLibrary,MANIFEST:LEFT_BIONIC_MANIFEST}=createRequire(import.met
 const {loadIronHandsLibrary,MANIFEST:IRON_HANDS_MANIFEST,DIRECTORY:IRON_HANDS_DIRECTORY}=createRequire(import.meta.url)('../shared/iron-hands-library.cjs');
 
 const {loadAstartesLibrary,DIRECTORY:ASTARTES_DIRECTORY,MANIFEST:ASTARTES_MANIFEST}=createRequire(import.meta.url)('../shared/astartes-library.cjs');
+const {loadCustomStlLibrary,customStlSummary,DIRECTORY:CUSTOM_STL_DIRECTORY,MANIFEST:CUSTOM_STL_MANIFEST}=createRequire(import.meta.url)('../shared/custom-stl-library.cjs');
 const {inspectServoLibrary,SERVO_DIRECTORY,SERVO_MANIFEST}=createRequire(import.meta.url)('../shared/resource-library.cjs');
 
 const APP_ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
@@ -88,7 +89,7 @@ function inspectData(dataRoot){
   const motion=readJSON(regularFile(root,'assets/animations/motion-manifest.json'));
   if(!Array.isArray(registry.classes)||!Array.isArray(source.assets))throw Error('Invalid armour catalogue or model manifest');
   const classes=registry.classes.filter(item=>item.available);
-  const bionics=loadBionicLibrary(root),ironHands=loadIronHandsLibrary(root),servo=inspectServoLibrary(root),astartes=loadAstartesLibrary(root);
+  const bionics=loadBionicLibrary(root),ironHands=loadIronHandsLibrary(root),servo=inspectServoLibrary(root),astartes=loadAstartesLibrary(root),customStl=loadCustomStlLibrary(root);
   if(bionics.ready&&(bionics.classes.length!==classes.length||classes.some(c=>!bionics.classes.some(b=>b.classId===c.id&&b.asset===c.tpl))))throw Error('The left-bionic library must cover every supported class');
   const expected=Object.entries(bindings.classes).filter(([,binding])=>binding.status==='validated').map(([id])=>id).sort();
   if(!classes.length||new Set(classes.map(item=>item.id)).size!==classes.length||JSON.stringify(classes.map(item=>item.id).sort())!==JSON.stringify(expected))throw Error('The complete supported class catalogue is required');
@@ -96,6 +97,15 @@ function inspectData(dataRoot){
   if(bionics.ready){files.add(LEFT_BIONIC_MANIFEST);for(const record of bionics.classes)files.add(safeRelative(record.relativePath))}
   if(ironHands.ready){files.add(IRON_HANDS_MANIFEST);for(const record of ironHands.files)files.add(safeRelative(record.path))}
   if(servo.ready){files.add(servo.manifestPath);for(const record of servo.files)files.add(safeRelative(record.path))}
+  if(customStl.ready){
+    files.add(CUSTOM_STL_MANIFEST);
+    for(const record of customStl.files){
+      files.add(safeRelative(record.path));
+      const glb=glbSummary(regularFile(root,record.path));
+      assertPortableJSON(glb,record.path);
+      if([...glb.buffers||[],...glb.images||[]].some(item=>item.uri&&!item.uri.startsWith('data:')))throw Error('External resource in Custom STL GLB: '+record.path);
+    }
+  }
   if(astartes.ready){files.add(ASTARTES_MANIFEST);for(const record of astartes.files)files.add(safeRelative(record.path));for(const model of astartes.models)assertPortableJSON(glbSummary(regularFile(root,model.glb)),model.id);}
   const assets=[],summaries=[];
   for(const entry of classes){
@@ -116,7 +126,7 @@ function inspectData(dataRoot){
     if(!Array.isArray(clipData.times)||!clipData.times.length||!Array.isArray(clipData.channels)||!clipData.channels.length)throw Error('Invalid motion clip: '+relative);
     files.add(relative);
   }
-  return {root,registry,paints,source,motion,assets,ironHands,servo,astartes,classes:summaries,files:[...files].sort()};
+  return {root,registry,paints,source,motion,assets,ironHands,servo,astartes,customStl,classes:summaries,files:[...files].sort()};
 }
 
 function listFiles(root){
@@ -145,14 +155,14 @@ export function bundleResources(dataRoot,outputRoot){
     const input=regularFile(data.root,relative),target=path.join(out,relative);
     fs.mkdirSync(path.dirname(target),{recursive:true});
     if(relative.endsWith('.json')){
-      const preserveCustomization=[IRON_HANDS_DIRECTORY,SERVO_DIRECTORY,ASTARTES_DIRECTORY].some(dir=>relative.startsWith(dir+'/'));
+      const preserveCustomization=[IRON_HANDS_DIRECTORY,SERVO_DIRECTORY,ASTARTES_DIRECTORY,CUSTOM_STL_DIRECTORY].some(dir=>relative.startsWith(dir+'/'));
       const value=preserveCustomization?readJSON(input):jsonFiles.get(relative)??sanitizeJSON(readJSON(input),data.root);assertPortableJSON(value,relative);
       // The optional subset has its own hashes. Preserve its already-portable JSON bytes.
       if(preserveCustomization)fs.copyFileSync(input,target,fs.constants.COPYFILE_EXCL);else writeAtomic(target,jsonBytes(value));
     }else fs.copyFileSync(input,target,fs.constants.COPYFILE_EXCL);
     entries.push({path:relative,bytes:fs.statSync(target).size,sha256:hashFile(target)});
   }
-  const manifest={schema:BUNDLE_SCHEMA,version:1,appVersion:readJSON(path.join(APP_ROOT,'package.json')).version,sourceGame:'Space Marine 2',gameBuild:String(data.registry.gameBuild||data.source.gameBuild||'unknown'),classIds:data.classes.map(item=>item.id),classes:data.classes,counts:{classes:data.classes.length,armorOptions:data.classes.reduce((sum,item)=>sum+item.optionCount,0),files:entries.length},files:entries,customization:{astartes:astartesSummary(data.astartes),ironHands:ironHandsSummary(data.ironHands),servoPose:{ready:data.servo.ready,channels:data.servo.profile?.channels.length||0}},materialMode:'forge-preview-colours',createdAt:new Date().toISOString()};
+  const manifest={schema:BUNDLE_SCHEMA,version:1,appVersion:readJSON(path.join(APP_ROOT,'package.json')).version,sourceGame:'Space Marine 2',gameBuild:String(data.registry.gameBuild||data.source.gameBuild||'unknown'),classIds:data.classes.map(item=>item.id),classes:data.classes,counts:{classes:data.classes.length,armorOptions:data.classes.reduce((sum,item)=>sum+item.optionCount,0),files:entries.length},files:entries,customization:{astartes:astartesSummary(data.astartes),customStl:customStlSummary(data.customStl),ironHands:ironHandsSummary(data.ironHands),servoPose:{ready:data.servo.ready,channels:data.servo.profile?.channels.length||0}},materialMode:'forge-preview-colours',createdAt:new Date().toISOString()};
   writeAtomic(path.join(out,BUNDLE_FILE),jsonBytes(manifest));
   return verifyBundle(out);
 }
@@ -172,11 +182,12 @@ export function verifyBundle(bundleRoot){
   }
   assertPortableJSON(manifest,BUNDLE_FILE);
   const data=inspectData(root);
+  if((data.customStl.ready||manifest.customization?.customStl!==undefined)&&JSON.stringify(manifest.customization?.customStl)!==JSON.stringify(customStlSummary(data.customStl)))throw Error('Resource bundle Custom STL inventory does not match its runtime catalogue');
   if((data.astartes.ready||manifest.customization?.astartes!==undefined)&&JSON.stringify(manifest.customization?.astartes)!==JSON.stringify(astartesSummary(data.astartes)))throw Error('Resource bundle Astartes inventory does not match its runtime catalogue');
   if((data.servo.ready||manifest.customization?.servoPose!==undefined)&&JSON.stringify(manifest.customization?.servoPose)!==JSON.stringify({ready:data.servo.ready,channels:data.servo.profile?.channels.length||0}))throw Error('Resource bundle servo inventory does not match its runtime profile');
   if((data.ironHands.ready||manifest.customization?.ironHands!==undefined)&&JSON.stringify(manifest.customization?.ironHands)!==JSON.stringify(ironHandsSummary(data.ironHands)))throw Error('Resource bundle Iron Hands inventory does not match its runtime catalogue');
   if(JSON.stringify(paths.slice().sort())!==JSON.stringify(data.files)||JSON.stringify(manifest.classIds)!==JSON.stringify(data.classes.map(item=>item.id))||JSON.stringify(manifest.classes)!==JSON.stringify(data.classes)||manifest.counts?.classes!==data.classes.length||manifest.counts?.armorOptions!==data.classes.reduce((sum,item)=>sum+item.optionCount,0)||manifest.counts?.files!==paths.length)throw Error('Resource bundle inventory does not match its runtime catalogue');
-  return {ok:true,schema:manifest.schema,version:manifest.version,appVersion:manifest.appVersion,root,classIds:manifest.classIds,classes:manifest.counts.classes,armorOptions:manifest.counts.armorOptions,files:paths.length,astartes:astartesSummary(data.astartes),ironHands:ironHandsSummary(data.ironHands),servoPose:{ready:data.servo.ready,channels:data.servo.profile?.channels.length||0},bytes:manifest.files.reduce((sum,item)=>sum+item.bytes,0)};
+  return {ok:true,schema:manifest.schema,version:manifest.version,appVersion:manifest.appVersion,root,classIds:manifest.classIds,classes:manifest.counts.classes,armorOptions:manifest.counts.armorOptions,files:paths.length,astartes:astartesSummary(data.astartes),customStl:customStlSummary(data.customStl),ironHands:ironHandsSummary(data.ironHands),servoPose:{ready:data.servo.ready,channels:data.servo.profile?.channels.length||0},bytes:manifest.files.reduce((sum,item)=>sum+item.bytes,0)};
 }
 
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){

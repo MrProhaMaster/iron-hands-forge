@@ -89,7 +89,7 @@ export function buildLinux({dataRoot, out, nodeBinary}) {
     if (!name.startsWith('data/') && (FORBIDDEN.test(name) || PRIVATE_FILES.test(path.basename(name)))) throw Error('Private or Windows runtime file in Linux package: ' + name);
   }
   verifyBundle(path.join(out, 'data'));
-  execFileSync('tar', ['--format=posix', '--sort=name', '--owner=0', '--group=0', '--numeric-owner', '-czf', archive, '-C', path.dirname(out), '--', path.basename(out)], {stdio: ['ignore', 'pipe', 'pipe']});
+  execFileSync('tar', ['--format=posix', '--sort=name', '--owner=0', '--group=0', '--numeric-owner', '-I', 'gzip -9', '-cf', archive, '-C', path.dirname(out), '--', path.basename(out)], {stdio: ['ignore', 'pipe', 'pipe']});
   const entries = execFileSync('tar', ['-tzf', archive], {encoding: 'utf8', maxBuffer: 16 * 1024 * 1024}).split('\n').filter(Boolean);
   const prefix = path.basename(out) + '/';
   const archived = entries.filter(name => !name.endsWith('/')).map(name => {

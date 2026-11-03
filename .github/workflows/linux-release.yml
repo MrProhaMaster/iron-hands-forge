@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_id:
-        description: Existing draft v0.5.0 release ID
+        description: Existing draft for the checked-out, approved Forge version
         required: true
         type: string
       windows_asset_id:
@@ -28,7 +28,6 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 90
     env:
-      FORGE_RELEASE_VERSION: '0.5.0'
       FORGE_NODE_VERSION: '24.19.0'
       FORGE_NODE_ARCHIVE_SHA256: 14b342e71204f811bde6153be8e04b62aef63c236fef92b55f9c83154b409647
       FORGE_RELEASE_ID: ${{ inputs.release_id }}
@@ -56,6 +55,24 @@ jobs:
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5, verified official tag
         with:
           python-version: '3.13'
+
+      - name: Resolve and verify the release version
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, re
+          with open('package.json', encoding='utf-8') as stream:
+              version = json.load(stream)['version']
+          with open('shared/release-policy.json', encoding='utf-8') as stream:
+              policy = json.load(stream)
+          assert re.fullmatch(r'\d+\.\d+\.\d+', version), 'Expected a stable version'
+          assert version == policy['approvedStableVersion'], 'Release version is not approved'
+          assert version.rsplit('.', 1)[0] == policy['iterationSeries'], 'Release series differs from policy'
+          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as stream:
+              stream.write(f'FORGE_RELEASE_VERSION={version}\n')
+              stream.write('FORGE_RESOURCE_PAYLOAD_FILES=' + str(int(policy['approvedResourcePayloadFiles'])) + '\n')
+          PY
 
       - name: Validate draft release and Windows asset provenance
         shell: bash
@@ -96,7 +113,7 @@ jobs:
           curl --fail --location --retry 3 --silent --show-error --header "Authorization: Bearer $GH_TOKEN" --header 'Accept: application/octet-stream' --header 'X-GitHub-Api-Version: 2022-11-28' --output "$RUNNER_TEMP/forge-windows-source/$name" "$api/$FORGE_WINDOWS_ASSET_ID"
           curl --fail --location --retry 3 --silent --show-error --header "Authorization: Bearer $GH_TOKEN" --header 'Accept: application/octet-stream' --header 'X-GitHub-Api-Version: 2022-11-28' --output "$RUNNER_TEMP/forge-windows-source/$name.sha256" "$api/$checksum_id"
 
-      - name: Extract only the 119 verified Windows resource payloads
+      - name: Extract only the verified Windows resource payloads
         shell: bash
         run: |
           set -euo pipefail
@@ -120,13 +137,19 @@ jobs:
               manifest = json.loads(manifest_bytes.decode('utf-8-sig'))
               assert manifest['schema'] == 'iron-hands-forge-resource-bundle' and manifest['version'] == 1
               assert manifest['appVersion'] == env['FORGE_RELEASE_VERSION']
-              assert manifest['counts']['classes'] == 7 and manifest['counts']['files'] == 119
+              payload_count = int(env['FORGE_RESOURCE_PAYLOAD_FILES'])
+              assert manifest['counts']['classes'] == 7 and manifest['counts']['files'] == payload_count
               assert manifest['customization']['astartes']['profiles'] == 3
-              assert len(manifest['files']) == 119
+              custom = manifest['customization']['customStl']
+              assert custom['ready'] is True and custom['helmets'] == 60 and custom['connectors'] == 11
+              assert custom['tactical'] == 44 and custom['terminator'] == 16
+              assert len(manifest['files']) == payload_count
               records = {item['path']: item for item in manifest['files']}
-              assert len(records) == 119, 'Duplicate resource paths'
+              assert len(records) == payload_count, 'Duplicate resource paths'
               expected_names = set(records) | {'bundle-manifest.json'}
-              payload = {item.filename[len(prefix):]: item for item in source.infolist() if item.filename.startswith(prefix) and not item.is_dir()}
+              members = [item for item in source.infolist() if item.filename.startswith(prefix) and not item.is_dir()]
+              payload = {item.filename[len(prefix):]: item for item in members}
+              assert len(payload) == len(members), 'Duplicate Windows archive member paths'
               assert set(payload) == expected_names, 'Windows archive includes missing or undeclared data files'
               for relative, info in payload.items():
                   path = pathlib.PurePosixPath(relative)
@@ -147,10 +170,10 @@ jobs:
           (temporary / 'forge-source-bundle-manifest.json').write_bytes(manifest_bytes)
           provenance_file = temporary / 'forge-linux-provenance.json'
           provenance = json.loads(provenance_file.read_text())
-          provenance.update(sourceFilesExtracted=120, sourcePayloadFiles=119, nativeBodyFrames=7, astartesBodyFrames=3, resourcePayloadBytes=sum(item['bytes'] for item in manifest['files']), sourceBundleManifestSHA256=hashlib.sha256(manifest_bytes).hexdigest(), modelsDownloadedDuringApplicationLaunch=False, leftBionicsReprepared=False)
+          provenance.update(sourceFilesExtracted=payload_count + 1, sourcePayloadFiles=payload_count, nativeBodyFrames=7, astartesBodyFrames=3, resourcePayloadBytes=sum(item['bytes'] for item in manifest['files']), sourceBundleManifestSHA256=hashlib.sha256(manifest_bytes).hexdigest(), modelsDownloadedDuringApplicationLaunch=False, leftBionicsReprepared=False)
           provenance_file.write_text(json.dumps(provenance, indent=2) + '\n')
           archive.unlink()
-          print('Exactly 119 signed payload files and their outer manifest extracted')
+          print(f'Exactly {payload_count} SHA-256 verified payload files and their outer manifest extracted')
           PY
           echo "FORGE_DATA_ROOT=$RUNNER_TEMP/forge-included-data" >> "$GITHUB_ENV"
 
@@ -193,7 +216,7 @@ jobs:
           output = pathlib.Path(os.environ['GITHUB_WORKSPACE']) / 'dist' / ('IronHandsForge-' + os.environ['FORGE_RELEASE_VERSION'] + '-linux-x64')
           packaged = json.loads((output / 'data/bundle-manifest.json').read_text())
           assert packaged['appVersion'] == os.environ['FORGE_RELEASE_VERSION']
-          assert packaged['counts']['files'] == 119 and packaged['counts']['classes'] == 7
+          assert packaged['counts']['files'] == int(os.environ['FORGE_RESOURCE_PAYLOAD_FILES']) and packaged['counts']['classes'] == 7
           assert packaged['files'] == original['files'], 'Linux must preserve every Windows resource byte/hash'
           source = temporary / 'forge-included-data'
           assert not source.is_symlink() and source.resolve().parent == temporary and source.name == 'forge-included-data'
@@ -204,7 +227,7 @@ jobs:
           shutil.rmtree(output)
           provenance_file = temporary / 'forge-linux-provenance.json'
           provenance = json.loads(provenance_file.read_text())
-          provenance.update(nodeArchiveSHA256=os.environ['FORGE_NODE_ARCHIVE_SHA256'], nativeLinuxBuild=True, targetPayloadFiles=119, sourceExtractionRemovedAfterVerifiedCopy=True, originalBuildDirectoryRemovedAfterArchiveVerification=True)
+          provenance.update(nodeArchiveSHA256=os.environ['FORGE_NODE_ARCHIVE_SHA256'], nativeLinuxBuild=True, targetPayloadFiles=int(os.environ['FORGE_RESOURCE_PAYLOAD_FILES']), sourceExtractionRemovedAfterVerifiedCopy=True, originalBuildDirectoryRemovedAfterArchiveVerification=True)
           provenance_file.write_text(json.dumps(provenance, indent=2) + '\n')
           PY
 
@@ -240,7 +263,7 @@ jobs:
           qa = json.loads((temporary / 'forge-linux-qa/report.json').read_text())
           browser = json.loads((temporary / 'forge-linux-qa/browser/report.json').read_text())
           bionic = json.loads((temporary / 'forge-linux-qa/left-bionic-browser/report.json').read_text())
-          assert qa['passed'] and len(qa['classes']) == 10 and len(qa['motions']) == 40 and qa['resources']['files'] == 119
+          assert qa['passed'] and len(qa['classes']) == 10 and len(qa['motions']) == 40 and qa['resources']['files'] == int(env['FORGE_RESOURCE_PAYLOAD_FILES'])
           assert browser['passed'] and len(browser['classes']) == 10
           assert browser['blockedRequests'] == [] and browser['httpFailures'] == [] and browser['pageErrors'] == []
           assert bionic['passed'] and len(bionic['classes']) == 7 and bionic['browserErrors'] == [] and bionic['httpFailures'] == []

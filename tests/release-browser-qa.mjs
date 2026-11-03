@@ -15,7 +15,7 @@ const report={schema:'forge-release-browser-qa-v1',passed:false,classes:[],compa
 const save=()=>fs.writeFileSync(path.join(out,'report.json'),JSON.stringify(report,null,2)+'\n');
 let context,shortBrowserRoot;
 try{
- const health=await fetch(new URL('/api/health',base)).then(r=>r.json());assert.equal(health.version,'0.5.0');assert.equal(health.resourcesReady,true);report.health=health;
+ const health=await fetch(new URL('/api/health',base)).then(r=>r.json());assert.equal(health.version,'0.5.1');assert.equal(health.resourcesReady,true);report.health=health;
  if(process.env.FORGE_REQUIRE_BUNDLED==='1')assert.equal(health.dataSource,'bundled');
  const catalog=await fetch(new URL('/api/catalog',base)).then(r=>r.json());const frames=catalog.armor.classes.filter(c=>c.available&&catalog.manifest.assets.some(a=>a.asset===c.tpl));assert.equal(frames.length,10);
  // Chromium's Unix socket must fit sockaddr_un even under long CI output paths.
@@ -58,7 +58,7 @@ try{
  await page.click('#share-build');await page.waitForFunction(()=>document.querySelector('#recipe-code')?.value.startsWith('IHF1.'));const code=await page.inputValue('#recipe-code'),recipe=await decodeRecipe(code);assert.equal(recipe.soldiers[0].appearance.decals.LEFT_PAULDRON.id,chapter.id);assert.equal(recipe.soldiers[0].appearance.decals.RIGHT_PAULDRON.id,IRON_HANDS_COMPANIES.at(-1).id);
  const buildResponse=page.waitForResponse(r=>r.url()===new URL('/api/build',base).href&&r.request().method()==='POST');await page.click('#build-model');const response=await buildResponse;assert.equal(response.status(),202);const jobStart=await response.json();let job;const deadline=Date.now()+240000;
  do{await new Promise(resolve=>setTimeout(resolve,300));job=await fetch(new URL('/api/jobs/'+jobStart.id,base)).then(r=>r.json())}while(job.status==='running'&&Date.now()<deadline);
- assert.equal(job.status,'complete',job.error);const file=path.join(job.out,job.result.files[0].file),bytes=fs.readFileSync(file);assert.equal(bytes.readUInt32LE(8),bytes.length);const gltf=JSON.parse(bytes.subarray(20,20+bytes.readUInt32LE(12)));assert.equal(gltf.asset.generator,'Iron Hands Forge 0.5.0');assert(gltf.images.length>=2&&gltf.images.every(i=>i.bufferView!==undefined&&!i.uri));
+ assert.equal(job.status,'complete',job.error);const file=path.join(job.out,job.result.files[0].file),bytes=fs.readFileSync(file);assert.equal(bytes.readUInt32LE(8),bytes.length);const gltf=JSON.parse(bytes.subarray(20,20+bytes.readUInt32LE(12)));assert.equal(gltf.asset.generator,'Iron Hands Forge 0.5.1');assert(gltf.images.length>=2&&gltf.images.every(i=>i.bufferView!==undefined&&!i.uri));
  report.build={bytes:bytes.length,meshes:gltf.meshes.length,images:gltf.images.length,generator:gltf.asset.generator,sha256:crypto.createHash('sha256').update(bytes).digest('hex'),codeLength:code.length};
  await page.locator('#recipe-dialog button[aria-label="Close build code"]').click();
  await page.setViewportSize({width:390,height:844});await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.screenshot({path:path.join(out,'mobile.png'),fullPage:true});
