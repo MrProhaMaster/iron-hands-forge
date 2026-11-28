@@ -4,6 +4,7 @@ const path = require('node:path');
 const {loadIronHandsLibrary} = require('./iron-hands-library.cjs');
 const {loadCustomStlLibrary} = require('./custom-stl-library.cjs');
 const {loadAstartesLibrary} = require('./astartes-library.cjs');
+const {loadChaosLibrary,withChaosFrames} = require('./chaos-library.cjs');
 
 const SOURCE_DIRECTORY = 'assets/characters/SM2-retail-constructors/source-v5';
 const VALIDATIONS = ['transformValidation', 'restSkinValidation', 'weightPackingValidation', 'skinProfileWeldValidation'];
@@ -97,7 +98,15 @@ function inspectResourceLibrary(dataRoot, motionBindings = {}) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) missing.add(relative);
     return value;
   };
-  const armor = readRequired('production/roster/armor-options.json') || {classes: []};
+  let armor = readRequired('production/roster/armor-options.json') || {classes: []};
+  let chaos;
+  try {
+    chaos = loadChaosLibrary(dataRoot);
+    armor = withChaosFrames(armor,chaos);
+  } catch (error) {
+    chaos = {ready:false,assets:[],revision:'invalid'};
+    issues.push('The Chaos armour library is incomplete: '+error.message);
+  }
   const paints = readRequired('production/roster/armor-paints.json');
   const manifest = readRequired(SOURCE_DIRECTORY + '/manifest.json') || {assets: []};
   const classes = Array.isArray(armor.classes) ? armor.classes : [];
@@ -105,7 +114,7 @@ function inspectResourceLibrary(dataRoot, motionBindings = {}) {
   if (!paints || !Array.isArray(paints.colors)) issues.push('The armour paint catalogue is missing or invalid.');
   if (!Array.isArray(manifest.assets)) issues.push('The model manifest is invalid.');
   const records = Array.isArray(manifest.assets) ? manifest.assets : [];
-  const assets = [];
+  const assets = [...chaos.assets];
   for (const record of records) {
     if (!record || !VALIDATIONS.every(key => record[key] === 'passed') || !/^[A-Za-z0-9_]+$/.test(record.asset || '')) continue;
     const relative = SOURCE_DIRECTORY + '/' + record.asset;
@@ -195,7 +204,7 @@ function inspectResourceLibrary(dataRoot, motionBindings = {}) {
   // A legacy partial library may still supply useful static armour even without every preview clip.
   const resourcesReady = configured && issues.length === 0 && bundleReady &&
     (bundled ? missing.size === 0 : [...requiredClips, 'assets/animations/motion-manifest.json'].every(relative => !missing.has(relative)));
-  return {dataRoot, armor, manifest, assets, configured, resourcesReady, bundled, ironHandsReady: ironHands.ready, servoPoseReady: servo.ready, astartesReady: astartes.ready, customStlReady: customStl.ready, profileClassIds: astartes.profiles.map(p=>p.id),
+  return {dataRoot, armor, manifest, assets, chaos, configured, resourcesReady, bundled, ironHandsReady: ironHands.ready, servoPoseReady: servo.ready, astartesReady: astartes.ready, customStlReady: customStl.ready, profileClassIds: astartes.profiles.map(p=>p.id),
     classIds: readyClasses.map(c => c.id), missingFiles: [...missing], issues};
 }
 

@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       windows_asset_id:
-        description: Verified Windows ZIP asset ID on that draft release
+        description: Verified Windows ZIP or its .001 asset ID on that draft release
         required: true
         type: string
       windows_sha256:
@@ -99,10 +99,15 @@ jobs:
           assert resolved_commit.lower() == env['GITHUB_SHA'].lower(), 'Draft release and CI source commit differ'
           asset = next((item for item in release['assets'] if str(item['id']) == env['FORGE_WINDOWS_ASSET_ID']), None)
           name = 'IronHandsForge-' + env['FORGE_RELEASE_VERSION'] + '-win-x64.zip'
-          assert asset and asset['name'] == name and asset['state'] == 'uploaded', 'Windows asset does not belong to the expected draft release'
+          assert asset and asset['name'] in (name, name + '.001') and asset['state'] == 'uploaded', 'Wrong Windows asset'
+          parts = [asset]
+          if asset['name'].endswith('.001'):
+              parts = sorted((a for a in release['assets'] if re.fullmatch(re.escape(name) + r'\.\d{3}', a['name'])), key=lambda a: a['name'])
+              assert len(parts) >= 2 and parts[0]['id'] == asset['id']
+              assert all(a['state'] == 'uploaded' and a['name'] == f'{name}.{n:03}' and 0 < a['size'] < 2 ** 31 for n, a in enumerate(parts, 1)), 'Missing or invalid Windows archive part'
           checksum = next((item for item in release['assets'] if item['name'] == name + '.sha256'), None)
           assert checksum and checksum['state'] == 'uploaded', 'The verified Windows checksum asset is missing'
-          provenance = {'schema': 'forge-linux-release-provenance-v1', 'releaseId': release['id'], 'releaseTag': release['tag_name'], 'repository': env['GITHUB_REPOSITORY'], 'sourceCommit': env['GITHUB_SHA'], 'windowsAssetId': asset['id'], 'windowsAssetName': name, 'windowsAssetBytes': asset['size'], 'windowsArchiveSHA256': env['FORGE_WINDOWS_SHA256'].lower(), 'windowsChecksumAssetId': checksum['id'], 'githubRunId': env['GITHUB_RUN_ID'], 'githubRunUrl': env['GITHUB_SERVER_URL'] + '/' + env['GITHUB_REPOSITORY'] + '/actions/runs/' + env['GITHUB_RUN_ID'], 'draftOnly': True}
+          provenance = {'schema': 'forge-linux-release-provenance-v1', 'releaseId': release['id'], 'releaseTag': release['tag_name'], 'repository': env['GITHUB_REPOSITORY'], 'sourceCommit': env['GITHUB_SHA'], 'windowsAssetId': asset['id'], 'windowsAssetName': name, 'windowsAssetBytes': sum(a['size'] for a in parts), 'windowsAssetIds': [a['id'] for a in parts], 'windowsArchiveSHA256': env['FORGE_WINDOWS_SHA256'].lower(), 'windowsChecksumAssetId': checksum['id'], 'githubRunId': env['GITHUB_RUN_ID'], 'githubRunUrl': env['GITHUB_SERVER_URL'] + '/' + env['GITHUB_REPOSITORY'] + '/actions/runs/' + env['GITHUB_RUN_ID'], 'draftOnly': True}
           (pathlib.Path(env['RUNNER_TEMP']) / 'forge-linux-provenance.json').write_text(json.dumps(provenance, indent=2) + '\n')
           print('Draft release and Windows asset provenance verified')
           PY
@@ -110,7 +115,12 @@ jobs:
           name="IronHandsForge-${FORGE_RELEASE_VERSION}-win-x64.zip"
           api="https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/assets"
           checksum_id="$(python3 -c 'import json,os,pathlib; print(json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/"forge-linux-provenance.json").read_text())["windowsChecksumAssetId"])')"
-          curl --fail --location --retry 3 --silent --show-error --header "Authorization: Bearer $GH_TOKEN" --header 'Accept: application/octet-stream' --header 'X-GitHub-Api-Version: 2022-11-28' --output "$RUNNER_TEMP/forge-windows-source/$name" "$api/$FORGE_WINDOWS_ASSET_ID"
+          part_ids="$(python3 -c 'import json,os,pathlib; print(" ".join(map(str,json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/"forge-linux-provenance.json").read_text())["windowsAssetIds"])))')"
+          for id in $part_ids; do
+            curl --fail --location --retry 3 --silent --show-error --header "Authorization: Bearer $GH_TOKEN" --header 'Accept: application/octet-stream' --header 'X-GitHub-Api-Version: 2022-11-28' --output "$RUNNER_TEMP/forge-windows-source/current-part" "$api/$id"
+            cat "$RUNNER_TEMP/forge-windows-source/current-part" >> "$RUNNER_TEMP/forge-windows-source/$name"
+            rm -- "$RUNNER_TEMP/forge-windows-source/current-part"
+          done
           curl --fail --location --retry 3 --silent --show-error --header "Authorization: Bearer $GH_TOKEN" --header 'Accept: application/octet-stream' --header 'X-GitHub-Api-Version: 2022-11-28' --output "$RUNNER_TEMP/forge-windows-source/$name.sha256" "$api/$checksum_id"
 
       - name: Extract only the verified Windows resource payloads
@@ -241,7 +251,7 @@ jobs:
           "$browser" --version
           echo "FORGE_BROWSER=$browser" >> "$GITHUB_ENV"
 
-      - name: Verify actual tar.gz, launcher lifecycle, ten frames, heraldry and native bionic arms
+      - name: Verify actual tar.gz, launcher lifecycle, both factions, heraldry and native bionic arms
         shell: bash
         run: |
           set -euo pipefail
@@ -263,8 +273,8 @@ jobs:
           qa = json.loads((temporary / 'forge-linux-qa/report.json').read_text())
           browser = json.loads((temporary / 'forge-linux-qa/browser/report.json').read_text())
           bionic = json.loads((temporary / 'forge-linux-qa/left-bionic-browser/report.json').read_text())
-          assert qa['passed'] and len(qa['classes']) == 10 and len(qa['motions']) == 40 and qa['resources']['files'] == int(env['FORGE_RESOURCE_PAYLOAD_FILES'])
-          assert browser['passed'] and len(browser['classes']) == 10
+          assert qa['passed'] and len(qa['classes']) == 17 and len(qa['motions']) == 68 and qa['resources']['files'] == int(env['FORGE_RESOURCE_PAYLOAD_FILES'])
+          assert browser['passed'] and len(browser['classes']) == 17
           assert browser['blockedRequests'] == [] and browser['httpFailures'] == [] and browser['pageErrors'] == []
           assert bionic['passed'] and len(bionic['classes']) == 7 and bionic['browserErrors'] == [] and bionic['httpFailures'] == []
           checksum_parts = checksum.read_text().split()
@@ -275,9 +285,14 @@ jobs:
               release = json.load(response)
           assert release['draft'] is True and release['tag_name'] == 'v' + env['FORGE_RELEASE_VERSION'], 'Release must remain a draft while CI uploads files'
           names = [name, name + '.sha256', 'IronHandsForge-' + env['FORGE_RELEASE_VERSION'] + '-linux-qa.json']
+          archives = [(archive, 'application/gzip', qa['sha256'])]
+          if archive.stat().st_size >= 2 ** 31:
+              from scripts.release_parts import split_archive
+              archives = split_archive(archive)
+              names += [f.name for f, _, _ in archives]
           assert not any(item['name'] in names for item in release['assets']), 'Linux assets already exist; inspect the draft before retrying instead of overwriting them'
           provenance = json.loads((temporary / 'forge-linux-provenance.json').read_text())
-          provenance.update(linuxArchiveName=name, linuxArchiveSHA256=qa['sha256'], linuxArchiveBytes=archive.stat().st_size, linuxBodyFrames=10, motionBindings=40, leftBionicClasses=7, linuxQaPassed=True)
+          provenance.update(linuxArchiveName=name, linuxArchiveSHA256=qa['sha256'], linuxArchiveBytes=archive.stat().st_size, linuxBodyFrames=17, motionBindings=68, leftBionicClasses=7, linuxQaPassed=True)
           manifest = temporary / names[2]
           manifest.write_text(json.dumps(provenance, indent=2) + '\n')
           upload_path = '/repos/' + env['GITHUB_REPOSITORY'] + '/releases/' + env['FORGE_RELEASE_ID'] + '/assets'
@@ -288,7 +303,7 @@ jobs:
                   chunk = self.stream.read(size)
                   self.digest.update(chunk)
                   return chunk
-          for file, content_type, expected_digest in [(archive, 'application/gzip', qa['sha256']), (checksum, 'text/plain', hashlib.sha256(checksum.read_bytes()).hexdigest()), (manifest, 'application/json', hashlib.sha256(manifest.read_bytes()).hexdigest())]:
+          for file, content_type, expected_digest in archives + [(checksum, 'text/plain', hashlib.sha256(checksum.read_bytes()).hexdigest()), (manifest, 'application/json', hashlib.sha256(manifest.read_bytes()).hexdigest())]:
               upload_headers = dict(headers)
               upload_headers.update({'Content-Type': content_type, 'Content-Length': str(file.stat().st_size)})
               connection = http.client.HTTPSConnection('uploads.github.com', timeout=1800, blocksize=4 * 1024 * 1024)

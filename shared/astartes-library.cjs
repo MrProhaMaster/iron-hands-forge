@@ -70,7 +70,20 @@ function loadAstartesLibrary(root){
   if(p.sourceActorScale!==undefined&&(typeof p.sourceActorScale!=='number'||!Number.isFinite(p.sourceActorScale)||p.sourceActorScale<=0||p.sourceActorScale>10))throw Error('Invalid Astartes source actor scale');
   if(!p.initialPaint||!['armor','metal','lenses'].every(k=>/^#[a-f0-9]{6}$/i.test(p.initialPaint[k]||'')))throw Error('Invalid Astartes body frame paint');
  }
- const result={...value,unavailableOptions:unavailable,ready:true,revision,files:manifest.files,catalogPath:manifest.catalog,manifestPath:MANIFEST};
+ const nativeShieldActors=[];
+ // The retail Victrix shield uses the same equipment actor mount as the other
+ // Bulwark shields, but has no Astartes region in some catalogue revisions.
+ const shieldModel=value.models.find(model=>model.sourceTemplate==='combat_shield');
+ const reference=value.options.find(option=>option.sourceAsset===shieldModel?.id&&option.attachment?.followNodeName==='shield_pos');
+ if(shieldModel&&reference){
+  const name='combat_shield_victrix_guard';
+  const meta=read(resourcePath(root,shieldModel.metadata));
+  const ids=[...new Set(meta.meshes.filter(m=>m.name===name&&m.lod===0).map(m=>m.objectId))];
+  if(ids.length)nativeShieldActors.push({id:'retail:vanity_tank_victrix_guard',slotId:'VANITY',sourceOptionId:'vanity_tank_victrix_guard',
+   sourceAsset:shieldModel.id,meshes:[name],resolvedMeshes:[name],resolvedObjectIds:ids,equipmentActorMeshes:[name],
+   attachment:reference.attachment,geometryAvailable:true,geometryComplete:true});
+ }
+ const result={...value,nativeShieldActors,unavailableOptions:unavailable,ready:true,revision,files:manifest.files,catalogPath:manifest.catalog,manifestPath:MANIFEST};
  cache.set(manifestPath,result);if(cache.size>16)cache.clear();if(verified.size>4096)verified.clear();return result;
 }
 const TERMINATOR_FRAME_ID='PVE_PVP_CHARACTER_MOD_1';
@@ -97,9 +110,31 @@ function restrictedPartSelection(library,classId,slotId,optionId){
 function optionForRegistry(o,library){
  const model=library.models.find(m=>m.id===o.sourceAsset);
  const {sourceDefinition,sourceDefinitions,sourceResolution,...runtime}=o;
- return{...structuredClone(runtime),...(isTerminatorOnlyOption(o)?{targetClassIds:[TERMINATOR_FRAME_ID]}:{}),isInitial:false,isDefault:false,shared:true,sourceLabel:o.sourceLabel||'Astartes',sourceClassId:model?.sourceClassId,sourceOptionId:o.sourceOptionId,chapter:o.chapter,
+ return{...structuredClone(runtime),sourceTeams:[...new Set((sourceDefinitions||[]).map(d=>d.team).filter(Boolean))],...(isTerminatorOnlyOption(o)?{targetClassIds:[TERMINATOR_FRAME_ID]}:{}),isInitial:false,isDefault:false,shared:true,sourceLabel:o.sourceLabel||'Astartes',sourceClassId:model?.sourceClassId,sourceOptionId:o.sourceOptionId,chapter:o.chapter,
   tags:[...new Set([...(o.tags||[]),'astartes'])],...(!o.meshes.length?{forgeEmpty:true}:{}),
   forgeAstartes:{modelId:o.sourceAsset,slotId:o.slotId,optionId:o.id}};
+}
+// Retail shields refer to separate equipment actors. Resolve by the exact actor
+// selectors, including the original artist's different spellings of artificer.
+function resolveTankShields(frame,library){
+ const slot=frame.slots.find(s=>s.id==='VANITY');
+ if(!slot)return;
+ const actors=[...library.options,...(library.nativeShieldActors||[])].filter(o=>o.slotId==='VANITY'&&o.attachment&&o.sourceAsset==='astartes_combat_shield');
+ for(let i=0;i<slot.options.length;i++){
+  const native=slot.options[i],selectors=native.equipmentActorMeshes;
+  if(native.forgeAstartes||native.meshes?.length||!selectors?.length)continue;
+  const matches=actors.filter(o=>JSON.stringify(o.equipmentActorMeshes)===JSON.stringify(selectors));
+  if(!matches.length)continue;
+  const identity=o=>JSON.stringify([o.sourceAsset,o.resolvedObjectIds,o.attachment,o.components||null]);
+  if(!matches.every(o=>identity(o)===identity(matches[0])))throw Error('Ambiguous source shield geometry: '+native.id);
+  const candidate=matches.find(o=>o.sourceOptionId===native.id)||matches[0];
+  const donor=optionForRegistry(candidate,library);
+  const option={...native,meshes:donor.meshes,resolvedMeshes:donor.resolvedMeshes,resolvedObjectIds:donor.resolvedObjectIds,
+   attachment:donor.attachment,components:donor.components,sourceAsset:donor.sourceAsset,forgeAstartes:donor.forgeAstartes,
+   geometryAvailable:true,geometryComplete:true,resolutionStatus:'complete',forgeUnavailable:false,sourceTeam:frame.sourceTeam};
+  delete option.forgeCrossClass;
+  slot.options[i]=option;
+ }
 }
 function augmentAstartesRegistry(registry,library){
  const result=structuredClone(registry);if(!library?.ready)return result;
@@ -111,10 +146,17 @@ function augmentAstartesRegistry(registry,library){
   c.forgeBodyFrame={version:1,profileId:p.id,sourceClassId:p.id,baseClassId:p.baseClassId,sourceTemplateId:p.sourceTemplateId,sourceModel:p.modelId,sourcePreset:p.sourcePreset||'PREDEFINED_PRESET_1',...(p.sourceActorScale!==undefined?{sourceActorScale:p.sourceActorScale}:{})};
   c.initialPaint=structuredClone(p.initialPaint);if(p.initialAppearance)c.initialAppearance=structuredClone(p.initialAppearance);
   c.defaultArmorPreset=p.sourcePreset||'PREDEFINED_PRESET_1';c.initialArmorPreset=c.defaultArmorPreset;
-  for(const s of c.slots)for(const o of s.options)o.forgeCrossClass={classId:base.id,asset:base.tpl,slotId:s.id,optionId:o.id};
+  for(const slot of c.slots)for(const option of slot.options){
+   option.forgeCrossClass={classId:base.id,asset:base.tpl,slotId:slot.id,optionId:option.id};
+   if(option.geometryAvailable===false&&option.meshes?.length&&!option.resolvedObjectIds?.length){
+    option.forgeUnavailable=true;
+    option.unavailableReason='The source model is unavailable for this part.';
+   }
+  }
   result.classes.push(c);
  }
  for(const c of result.classes.filter(c=>c.available)){
+  if(c.id==='PVE_PVP_TANK'||c.id==='CHAOS_PVE_PVP_TANK'||c.forgeBodyFrame?.baseClassId==='PVE_PVP_TANK')resolveTankShields(c,library);
   for(const o of [...library.options,...(library.unavailableOptions||[])]){
    if(o.targetClassIds&&!o.targetClassIds.includes(c.id)||isTerminatorOnlyOption(o)&&c.id!==TERMINATOR_FRAME_ID)continue;
    let slot=c.slots.find(s=>s.id===o.slotId);
@@ -125,7 +167,7 @@ function augmentAstartesRegistry(registry,library){
    if(slot.options.some(x=>x.id===o.id))throw Error('Astartes option collides with a native ID');
    if(o.geometryAvailable===false){
     const {sourceDefinition,sourceDefinitions,sourceResolution,...runtime}=o;
-    slot.options.push({...structuredClone(runtime),...(isTerminatorOnlyOption(o)?{targetClassIds:[TERMINATOR_FRAME_ID]}:{}),meshes:[],resolvedMeshes:[],resolvedObjectIds:[],isInitial:false,isDefault:false,shared:true,sourceLabel:'Astartes',tags:[...new Set([...(o.tags||[]),'astartes'])],forgeUnavailable:true,forgeAstartes:{unavailable:true,slotId:o.slotId,optionId:o.id}});
+    slot.options.push({...structuredClone(runtime),sourceTeams:[...new Set((sourceDefinitions||[]).map(d=>d.team).filter(Boolean))],...(isTerminatorOnlyOption(o)?{targetClassIds:[TERMINATOR_FRAME_ID]}:{}),meshes:[],resolvedMeshes:[],resolvedObjectIds:[],isInitial:false,isDefault:false,shared:true,sourceLabel:'Astartes',tags:[...new Set([...(o.tags||[]),'astartes'])],forgeUnavailable:true,forgeAstartes:{unavailable:true,slotId:o.slotId,optionId:o.id}});
    }else slot.options.push(optionForRegistry(o,library));
   }
  }

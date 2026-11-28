@@ -7,3 +7,5 @@ Preserve historical0.4.1–0.4.6 local builds and the old-to-new mapping in `doc
 Custom STL lens corrections are a separate visual review. Publishing Forge 0.5.0 does not approve those helmets or their lens masks. Do not integrate or publish unapproved custom helmet assets.
 
 On 2026-10-31 the user reviewed the local Forge candidate and explicitly instructed: "Отлично, перепроверь exe и linux файлы и публикуй на github как версию 0.5.0". The local Forge review gate is complete. Recheck the Windows archive, build and verify native Linux, then publish this exact 0.5.0 release. Custom STL lens masks remain a separate, unapproved review and must stay outside this release.
+
+The 2026-11-28 instruction covers local preparation of Forge 0.6.0 for Windows and Linux. The release policy records the current build series separately from the last approved publication.

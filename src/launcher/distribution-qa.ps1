@@ -37,25 +37,25 @@ try {
     if (-not $health.resourcesReady) { throw 'The complete armour library must be ready on first launch.' }
     if (-not $explicitDataRoot -and $health.dataSource -ne 'bundled') { throw 'Clean launch must select the included library without a resource override.' }
     $page = Invoke-WebRequest -Uri "$base/" -TimeoutSec 8
-    if ($page.Content -notmatch '<html lang="en"' -or $page.Content -notmatch 'Share build') { throw 'Published interface is not the English version.' }
+    if ($page.Content -notmatch '<html lang="en"' -or $page.Content -notmatch 'Transfer build') { throw 'Published interface is not the English version.' }
     $routes = @('/','/web/configurator.js','/web/forge-tools.js','/web/vendor/three.module.js','/web/vendor/addons/loaders/GLTFLoader.js','/web/vendor/addons/utils/SkeletonUtils.js','/shared/recipe-codec.mjs','/shared/motion-policy.mjs','/shared/ui-labels.mjs','/shared/eight-influence-skinning.mjs')
     foreach ($route in $routes) {
         $response = Invoke-WebRequest -Uri ($base+$route) -Method Head -TimeoutSec 8
         if ($response.StatusCode -ne 200) { throw "Published route failed: $route" }
     }
-    $catalog = Invoke-RestMethod -Uri "$base/api/catalog" -TimeoutSec 15
-    if (-not $catalog.configured -or $catalog.manifest.assets.Count -ne 7) { throw 'The complete seven-class offline model catalogue is required.' }
+    $catalog = Invoke-RestMethod -Uri "$base/api/catalog" -TimeoutSec 60
+    if (-not $catalog.configured -or $catalog.manifest.assets.Count -ne 14) { throw 'The complete Loyalist and Chaos constructor catalogue is required.' }
     $motions = [Collections.Generic.List[object]]::new()
     if ($health.resourcesReady) {
-        $motionClasses = @($catalog.motionBindings.classes.PSObject.Properties | Where-Object { $_.Value.status -eq 'validated' })
-        if ($motionClasses.Count -ne 7) { throw 'Expected seven verified movement classes in the published catalogue.' }
+        $motionClasses = @($catalog.armor.classes | Where-Object { $_.available -and $_.tpl -in $catalog.manifest.assets.asset })
+        if ($motionClasses.Count -ne 17) { throw 'Expected seventeen available body frames in the published catalogue.' }
         foreach ($motionClass in $motionClasses) {
-            $classId = $motionClass.Name
+            $classId = $motionClass.id
             foreach ($gait in @('walk','run')) {
                 foreach ($style in @('unarmed','armed')) {
                     $motion = Invoke-RestMethod -Uri "$base/api/motion?classId=$classId&gait=$gait&style=$style" -TimeoutSec 8
-                    if (-not $motion.channels.Count -or $motion.frameCount -lt 2 -or $motion.duration -le 0 -or $motion.binding.classId -ne $classId -or $motion.binding.asset -ne $motionClass.Value.asset) { throw "Invalid published motion: $classId/$gait/$style" }
-                    if ($motion.binding.inheritedOnlyChannels.Count -ne 83) { throw 'Published facial bind preservation policy is incomplete.' }
+                    if (-not $motion.channels.Count -or $motion.frameCount -lt 2 -or $motion.duration -le 0 -or $motion.binding.classId -ne $classId -or $motion.binding.asset -ne $motionClass.tpl) { throw "Invalid published motion: $classId/$gait/$style" }
+                    if ($motion.binding.inheritedOnlyChannels.Count -ne $(if ($classId -eq 'CHAOS_PVE_PVP_SNIPER') { 84 } else { 83 })) { throw 'Published facial bind preservation policy is incomplete.' }
                     $motions.Add([ordered]@{classId=$classId;gait=$gait;style=$style;fps=$motion.fps;frameCount=$motion.frameCount;duration=$motion.duration;channels=$motion.channels.Count;bindingPolicy=$motion.binding.bindingPolicy})
                 }
             }

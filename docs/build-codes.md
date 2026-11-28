@@ -5,7 +5,7 @@ An IHF1 code describes an armour recipe, not a mesh. Each computer resolves the 
 ## Share a build
 
 1. Select a marine, class, armour parts and preview colours.
-2. Choose Walk or Run, a grip and a tempo from 0.5x to 2x.
+2. Choose **Walk** or **Run**. Select **Melee weapon** to open the weapon list for your faction and body frame, then press **Play**. Speed ranges from 0.5x to 2x.
 3. Select **Transfer build**, generate a **Soldier code**, then copy the text.
 4. On the receiving computer, connect prepared local data, paste the code and select **Import**.
 5. Use **Save JSON** for a recipe file or **Prepare GLB** for a rigged model with the selected preview animation.
@@ -34,6 +34,7 @@ Use `shared/recipe-codec.mjs` or `tools/recipe_codec.py` instead of implementing
 | `schema`, `version` | `iron-hands-forge`, `1` |
 | `kind` | `soldier` or `roster` |
 | `catalog` | Game ID `SM2`, source build label and optional semantic catalogue signature |
+| `soldiers[].shieldMount` | Optional shield position, `arm` or `backpack`. An equipped shield uses the backpack when the field is absent. |
 | `soldiers[].id` | Instance identifier, unique within the recipe |
 | `role` | User-visible name, preserved as Unicode |
 | `classId` | Semantic appearance/class ID |
@@ -41,7 +42,7 @@ Use `shared/recipe-codec.mjs` or `tools/recipe_codec.py` instead of implementing
 | `paint` | `armor`, `metal` and `lenses` colours |
 | `motion` | Optional `gait`, `stance`, integer `speedPct` (50–200), and `inPlace: true` |
 
-Omitting `motion` exports a static rigged model. `gait` is `walk` or `run`; `stance` is `unarmed` or `armed`. Armed preview means a two-handed grip; it does not attach a weapon automatically. The seven supported class rigs use verified shared game loops. Fixed facial bind controls preserve the selected head's geometry; this is not the game's full facial, physics or locomotion controller.
+Omitting `motion` exports a static rigged model. `gait` accepts `walk` or `run`. Use `stance: "unarmed"` for empty hands or `stance: "armed"` for Rifle grip. Select a firearm to include its ID in `motion.firearm` and attach the model in the preview and GLB. An older Rifle grip recipe without this field opens in **Pose only**. With `stance: "melee"`, supply the weapon ID in `motion.meleeWeapon`. For example, `"meleeWeapon": "chaos-chainsword"` equips a Chaos chainsword on a compatible Chaos frame. The exported GLB includes the weapon, the rig and the selected movement. Open it in Blender with **File → Import → glTF 2.0**, then play the timeline.
 
 A complete Tactical example is in [examples/tactical-build.json](../examples/tactical-build.json). It contains identifiers and colours only.
 

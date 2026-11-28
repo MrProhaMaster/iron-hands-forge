@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+import os from 'node:os';
+import path from 'node:path';
+import {loadMeleeLibrary,resolveMeleeWeapon} from '../shared/melee-library.mjs';
+import {equipMeleeModel} from '../shared/melee-graft.mjs';
+import {fixtureGLB} from './fixtures/astartes-library.mjs';
+
+const weapon={id:'chaos-power_fist',faction:'chaos',family:'power_fist',label:'Power Fist',file:'fist.glb',classIds:['CHAOS_PVE_PVP_TANK']};
+const frame={id:'CHAOS_PVE_PVP_TANK',faction:'chaos',available:true};
+const motion={gait:'walk',stance:'melee',meleeWeapon:weapon.id};
+test('an incomplete optional carry set cannot advertise an unusable melee model',t=>{
+ const folder=fs.mkdtempSync(path.join(os.tmpdir(),'forge-melee-'));
+ t.after(()=>fs.rmSync(folder,{recursive:true,force:true}));
+ const dir=path.join(folder,'assets/customization/melee-v1');
+ const animations=path.join(folder,'assets/animations');
+ const config={meleeCarry:{clips:{walk:{output:'walk.json'},run:{output:'run.json'}}}};
+ const clip={times:[0,1],channels:[{name:'HANDR'}],meleeGrips:{power_fist:{}}};
+ assert.deepEqual(loadMeleeLibrary(folder,config).weapons,[]);
+ fs.mkdirSync(dir,{recursive:true});fs.mkdirSync(animations,{recursive:true});
+ const bytes=fixtureGLB('fist',8).bytes,sha256=crypto.createHash('sha256').update(bytes).digest('hex');
+ fs.writeFileSync(path.join(dir,'manifest.json'),JSON.stringify({schema:'iron-hands-forge-melee-v1',version:1,weapons:[{...weapon,sha256}]}));
+ fs.writeFileSync(path.join(dir,weapon.file),bytes);
+ fs.writeFileSync(path.join(animations,'walk.json'),JSON.stringify(clip));
+ assert.deepEqual(loadMeleeLibrary(folder,config).weapons,[]);
+ fs.writeFileSync(path.join(animations,'run.json'),JSON.stringify({...clip,meleeGrips:{}}));
+ assert.deepEqual(loadMeleeLibrary(folder,config).weapons,[]);
+ fs.writeFileSync(path.join(animations,'run.json'),JSON.stringify(clip));
+ const available=loadMeleeLibrary(folder,config).weapons;
+ assert.equal(resolveMeleeWeapon(available,frame,motion).id,weapon.id);
+ assert.throws(()=>resolveMeleeWeapon(available,{...frame,faction:'loyalist'},motion),/unavailable/);
+ assert.throws(()=>resolveMeleeWeapon(available,{...frame,id:'CHAOS_PVE_PVP_SNIPER'},motion),/unavailable/);
+ fs.writeFileSync(path.join(dir,weapon.file),bytes.subarray(0,100));
+ assert.deepEqual(loadMeleeLibrary(folder,config).weapons,[]);
+ fs.unlinkSync(path.join(dir,weapon.file));
+ assert.deepEqual(loadMeleeLibrary(folder,config).weapons,[]);
+});
+
+test('a matching glove bone outside the base skin palette is animated under its native name',()=>{
+ const body=fixtureGLB('body',1);
+ const donor=fixtureGLB('fist',2);
+ donor.doc.nodes[0].name='HANDR_glove';
+ const native=body.doc.nodes.push({name:'HANDR_glove'})-1;
+ (body.doc.nodes[0].children??=[]).push(native);
+ const bin=asset=>asset.bytes.subarray(28+asset.bytes.readUInt32LE(12));
+ const result=equipMeleeModel(body.doc,bin(body).length,{json:donor.doc,bin:bin(donor)},weapon);
+ const mesh=result.json.nodes.find(n=>n.extras?.forgeMeleeWeapon===weapon.id);
+ assert.ok(mesh);
+ assert.ok(result.json.skins[mesh.skin].joints.includes(native));
+ assert.equal(result.json.nodes.filter(n=>n.name==='HANDR_glove').length,1);
+ assert.equal(result.diagnostics.replacedSlot,'RIGHT_GAUNTLET');
+});

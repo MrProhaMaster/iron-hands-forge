@@ -15,3 +15,5 @@ The catalogue cleanup is local **0.4.6**. Historical feature sets and resource p
 The new public **0.5.0** is a separate release with the approved game-style armour groups and fixed Chapter/Company heraldry. Private state is excluded from archives; local workspace migration preserves it. Custom STL lens masks remain subject to their separate visual approval.
 
 Public **0.5.1** was authorised separately on 2026-11-03. It adds the reviewed Custom STL helmets to the portable library. Windows and native Linux checks apply to this release independently of 0.5.0.
+
+On 2026-11-28 the user requested preparation of the 0.6.0 Windows and Linux release. Local distribution files use 0.6.0. The most recent publication approval is for 0.5.1.

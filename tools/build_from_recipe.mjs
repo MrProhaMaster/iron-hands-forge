@@ -1,14 +1,22 @@
-import {resolveMotionBinding,motionPreviewChannels} from '../shared/motion-policy.mjs';
+import {isShieldOption} from '../shared/shield-options.mjs';
+import {resolveEquippedMotionData,resolveMotionBinding,motionPreviewChannels} from '../shared/motion-policy.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {normalizeRecipe,decodeRecipe} from '../shared/recipe-codec.mjs';
+import chaosResources from '../shared/chaos-library.cjs';
+import {validateFactionOutfit} from '../shared/faction-outfit.mjs';
 import leftBionic from '../shared/left-bionic.cjs';
 import {graftBionicModel} from '../shared/bionic-graft.mjs';
 import {augmentCustomizationRegistry} from '../shared/customization-catalog.mjs';
-import {excludedPartSelection} from '../shared/part-exclusions.mjs';
+import {clearRetiredGrooming,excludedPartSelection} from '../shared/part-exclusions.mjs';
 import {graftCrossClassModel} from '../shared/cross-class-graft.mjs';
+import {equipmentForMotion,loadWeaponLibrary,resolveEquippedWeapon,meleeEquipment} from '../shared/weapon-library.mjs';
+import {equipWeaponModel} from '../shared/weapon-graft.mjs';
+import {createWeaponPrimitiveWriter} from '../shared/weapon-export.mjs';
+import {shieldAttachment,fitEquippedShield} from '../shared/shield-mount.mjs';
+import {restoreShieldSelection} from '../shared/shield-options.mjs';
 import {graftAttachedModel} from '../shared/attachment-graft.mjs';
 import {applyBodyFrameScale} from '../shared/body-frame-scale.mjs';
 import {createSourceGeometryClassifier,classifySourceGeometry} from '../shared/source-geometry.mjs';
@@ -28,28 +36,42 @@ const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
 const sourceRender=record=>classifySourceGeometry(record).render;
 function readMetadata(file){const meta=read(file),classify=createSourceGeometryClassifier(meta);meta.meshes=meta.meshes.map(record=>({...record,forgeSourceGeometry:classify(record)}));return meta;}
 const linear=h=>[1,3,5].map(i=>{const v=parseInt(h.slice(i,i+2),16)/255;return v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4)});
-function prototypeMaterial(original,name,paint,soldier,slot){const lower=((original?.name||'')+' '+name).toLowerCase();let color=paint.armor,metallic=.12,rough=.48,alpha=1,emissive;
- if(/undersuit|rubber/.test(lower)){color='#101215';metallic=0;rough=.78}
- else if(/tabard|cloth|seal|rope|hair/.test(lower)){color='#51483c';metallic=0;rough=.85}
- else if(/bag|belt|leather/.test(lower)){color='#372e28';metallic=0;rough=.7}
- else if(/lenses|optic/.test(lower)){color=paint.lenses;metallic=.1;rough=.2;emissive=linear(color)}
- else if(/glass/.test(lower)){color='#18232c';alpha=.18;rough=.12}
- else if(/preview_steel|forge_left_bionic|ch_cato_hand_lod|ch_tech_marine_mecharm|soldier_arm_r_02|soldier_hand_l_01/.test(lower)){color=paint.metal;metallic=.85;rough=.34}
- else if(/head_|skin|eye_/.test(lower)&&!/helmet/.test(lower)){color='#a18a79';metallic=0;rough=.7}
- {const role=classifyMaterialRole(original?.name||'',name),value=resolveAppearance(soldier,slot,role);color=value.color;metallic=value.metallic;rough=value.roughness;alpha=value.opacity;emissive=value.emissive?linear(value.emissive):undefined}
+function prototypeMaterial(original,name,soldier,slot){
+ const role=classifyMaterialRole(original?.name||'',name),value=resolveAppearance(soldier,slot,role);
+ const color=value.color,metallic=value.metallic,rough=value.roughness,emissive=value.emissive?linear(value.emissive):undefined;
+ let alpha=value.opacity;
  if(/_decal$/.test(name))alpha=0;
  return{name:'Forge preview / '+(original?.name||name),pbrMetallicRoughness:{baseColorFactor:[...linear(color),alpha],metallicFactor:metallic,roughnessFactor:rough},...(alpha<1?{alphaMode:'BLEND',doubleSided:true}:{}),...(emissive?{emissiveFactor:emissive}:{}),extras:{sourceMaterial:original?.name,previewMaterial:true,...(/_decal$/.test(name)?{forgeInvisibleDecal:true}:{})}};
 }
 function loadGLB(file){const b=fs.readFileSync(file);if(b.length<28||b.readUInt32LE(0)!==0x46546c67||b.readUInt32LE(4)!==2||b.readUInt32LE(8)!==b.length)throw Error('Invalid GLB: '+file);const len=b.readUInt32LE(12);if(28+len>b.length||b.readUInt32LE(16)!==0x4e4f534a||b.readUInt32LE(24+len)!==0x004e4942||b.readUInt32LE(20+len)!==b.length-28-len)throw Error('Invalid GLB chunks: '+file);const json=JSON.parse(b.subarray(20,20+len)),bin=b.subarray(28+len);return{bytes:b,json,bin}}
-export async function buildRecipe(input,{dataRoot,out,onlySlots}={}){
+export async function buildRecipe(input,{dataRoot,out,onlySlots,omitAnimation=false,includeAssemblyGauntlet=false}={}){
  if(onlySlots!==undefined&&(!Array.isArray(onlySlots)||onlySlots.some(x=>typeof x!=='string')))throw Error('onlySlots must be slot IDs');
  const recipe=normalizeRecipe(input),motionConfig=read(path.join(ROOT,'shared/motion-bindings.json'));dataRoot=path.resolve(dataRoot);out=path.resolve(out);fs.mkdirSync(out,{recursive:true});
- const servoLibrary=loadServoPose(dataRoot),library=leftBionic.loadBionicLibrary(dataRoot),ironHandsLibrary=ironHands.loadIronHandsLibrary(dataRoot),astartesLibrary=astartes.loadAstartesLibrary(dataRoot),customStlLibrary=customStl.loadCustomStlLibrary(dataRoot),nativeRegistry=astartes.augmentAstartesRegistry(ironHands.augmentIronHandsRegistry(leftBionic.augmentBionicRegistry(read(path.join(dataRoot,'production/roster/armor-options.json')),library),ironHandsLibrary),astartesLibrary),registry=customStl.augmentCustomStlRegistry(augmentCustomizationRegistry(nativeRegistry),customStlLibrary),sourceRoot=path.join(dataRoot,'assets/characters/SM2-retail-constructors/source-v5'),sourceManifest=read(path.join(sourceRoot,'manifest.json'));
+ const chaosLibrary=chaosResources.loadChaosLibrary(dataRoot),rawRegistry=chaosResources.withChaosFrames(read(path.join(dataRoot,'production/roster/armor-options.json')),chaosLibrary);
+ const sourceFile=(tpl,ext)=>chaosResources.nativeSourcePath(dataRoot,tpl,chaosLibrary,ext);
+ const servoLibrary=loadServoPose(dataRoot),library=leftBionic.loadBionicLibrary(dataRoot),ironHandsLibrary=ironHands.loadIronHandsLibrary(dataRoot),astartesLibrary=astartes.loadAstartesLibrary(dataRoot),customStlLibrary=customStl.loadCustomStlLibrary(dataRoot),nativeRegistry=astartes.augmentAstartesRegistry(ironHands.augmentIronHandsRegistry(leftBionic.augmentBionicRegistry(rawRegistry,library),ironHandsLibrary),astartesLibrary),registry=customStl.augmentCustomStlRegistry(augmentCustomizationRegistry(nativeRegistry),customStlLibrary),sourceRoot=path.join(dataRoot,'assets/characters/SM2-retail-constructors/source-v5'),sourceManifest=read(path.join(sourceRoot,'manifest.json'));
+ const verifiedAssets=[...sourceManifest.assets,...chaosLibrary.assets];
  const {Matrix4,Vector3,Quaternion}=await import(pathToFileURL(path.join(ROOT,'app/web/vendor/three.module.js')).href);
- const plans=recipe.soldiers.map(s=>{const c=registry.classes.find(c=>c.id===s.classId&&c.available);if(!c)throw Error('Unsupported class: '+s.classId);if(!/^[A-Za-z0-9_]+$/.test(c.tpl))throw Error('Unsafe template name');const record=sourceManifest.assets.find(a=>a.asset===c.tpl&&a.transformValidation==='passed'&&a.restSkinValidation==='passed'&&a.weightPackingValidation==='passed'&&a.skinProfileWeldValidation==='passed');if(!record)throw Error('No verified V5 model: '+s.classId);const parts=[];for(const [slotId,optionId]of Object.entries(s.selection)){const customRestricted=customStl.restrictedCustomStlSelection(customStlLibrary,s.classId,slotId,optionId),restricted=customRestricted||astartes.restrictedPartSelection(astartesLibrary,s.classId,slotId,optionId);if(restricted){const error=Error((customRestricted?'This Custom STL helmet requires a different body frame: ':'This armour part is only available for the Terminator body frame: ')+restricted.name+' ('+optionId+')');error.code='incompatible_body_frame';error.optionId=restricted.id;error.allowedClassIds=restricted.allowedClassIds;throw error}}for(const slot of c.slots){const id=s.selection[slot.id];if(!id){if(slot.forgeAddedSlot)continue;if(slot.options.every(o=>o.equipmentActorMeshes?.length&&!o.meshes?.length))continue;throw Error('Missing armour selection '+slot.id)}const option=slot.options.find(o=>o.id===id);if(!option){const excluded=excludedPartSelection(nativeRegistry,s.classId,slot.id,id);if(excluded)throw Error('This armour part was removed from the Forge registry: '+excluded.name+' ('+id+')');throw Error('Unknown armour option '+slot.id+': '+id)}if(option.forgeUnavailable)throw Error('Astartes source geometry is unavailable: '+id);if(option.equipmentActorMeshes?.length&&!option.meshes?.length)throw Error('External equipment is not connected: '+id);if(!Array.isArray(option.resolvedObjectIds))throw Error('Unresolved local catalogue: '+id);if(option.meshes?.length&&!option.resolvedObjectIds.length)throw Error('Geometry unavailable: '+id);if(!onlySlots||onlySlots.includes(slot.id))parts.push({slot:slot.id,option})}for(const key of Object.keys(s.selection))if(!c.slots.some(x=>x.id===key))throw Error('Unknown armour slot: '+key);return{s,c,parts}});
- const files=[],astartesDonors=new Map();
+ const plans=recipe.soldiers.map(s=>{const c=registry.classes.find(c=>c.id===s.classId&&c.available);if(!c)throw Error('Unsupported class: '+s.classId);clearRetiredGrooming(s.selection,c);restoreShieldSelection(s,c);if(!/^[A-Za-z0-9_]+$/.test(c.tpl))throw Error('Unsafe template name');const record=verifiedAssets.find(a=>a.asset===c.tpl&&a.transformValidation==='passed'&&a.restSkinValidation==='passed'&&a.weightPackingValidation==='passed'&&a.skinProfileWeldValidation==='passed');if(!record)throw Error('No verified V5 model: '+s.classId);const parts=[];for(const [slotId,optionId]of Object.entries(s.selection)){const customRestricted=customStl.restrictedCustomStlSelection(customStlLibrary,s.classId,slotId,optionId),restricted=customRestricted||astartes.restrictedPartSelection(astartesLibrary,s.classId,slotId,optionId);if(restricted){const error=Error((customRestricted?'This Custom STL helmet requires a different body frame: ':'This armour part is only available for the Terminator body frame: ')+restricted.name+' ('+optionId+')');error.code='incompatible_body_frame';error.optionId=restricted.id;error.allowedClassIds=restricted.allowedClassIds;throw error}}for(const slot of c.slots){const id=s.selection[slot.id];if(!id){if(slot.forgeAddedSlot)continue;if(slot.options.every(o=>o.equipmentActorMeshes?.length&&!o.meshes?.length))continue;throw Error('Missing armour selection '+slot.id)}const option=slot.options.find(o=>o.id===id);if(!option){const excluded=excludedPartSelection(nativeRegistry,s.classId,slot.id,id);if(excluded)throw Error('This armour part was removed from the Forge registry: '+excluded.name+' ('+id+')');throw Error('Unknown armour option '+slot.id+': '+id)}if(option.forgeUnavailable)throw Error('Astartes source geometry is unavailable: '+id);if(option.equipmentActorMeshes?.length&&!option.meshes?.length)throw Error('External equipment is not connected: '+id);if(!Array.isArray(option.resolvedObjectIds))throw Error('Unresolved local catalogue: '+id);if(option.meshes?.length&&!option.resolvedObjectIds.length)throw Error('Geometry unavailable: '+id);if(!onlySlots||onlySlots.includes(slot.id))parts.push({slot:slot.id,option})}for(const key of Object.keys(s.selection))if(!c.slots.some(x=>x.id===key))throw Error('Unknown armour slot: '+key);validateFactionOutfit(s,c);return{s,c,parts}});
+ const files=[],astartesDonors=new Map(),equipment=new Map();
  for(let index=0;index<plans.length;index++){
-  const {s,c,parts:sourceParts}=plans[index],parts=sourceParts.flatMap(p=>p.option.forgeAstartes&&p.option.components?p.option.components.map((component,componentIndex)=>({slot:p.slot,option:{...p.option,...component,attachment:component.attachment,components:undefined,forgeAstartes:{...p.option.forgeAstartes,modelId:component.sourceAsset,componentIndex}}})):[p]),frameModel=c.forgeBodyFrame?astartes.resolveAstartesModel(astartesLibrary,c):null,file=frameModel?astartes.resourcePath(dataRoot,frameModel.glb):path.join(sourceRoot,c.tpl+'.glb'),source=loadGLB(file),bytes=source.bytes,meta=readMetadata(frameModel?astartes.resourcePath(dataRoot,frameModel.metadata):path.join(sourceRoot,c.tpl+'.json'));
+  const {s,c,parts:sourceParts}=plans[index],motion=s.motion||null;
+  const kind=equipmentForMotion(motion);
+  const shieldOnArm=kind?.field==='firearm'&&s.shieldMount==='arm'&&sourceParts.some(p=>isShieldOption(p.option));
+  const binding=motion?resolveMotionBinding(motionConfig,s.classId,motion.gait,motion.stance,kind?motion[kind.field]:undefined,{shieldOnArm}):null;
+  if(binding&&binding.asset!==c.tpl)throw Error('Motion and body template do not match');
+  if(kind&&!equipment.has(kind))equipment.set(kind,loadWeaponLibrary(dataRoot,motionConfig,kind));
+  const weapon=resolveEquippedWeapon(equipment.get(kind)?.weapons||[],c,motion);
+  const shieldGrip=shieldOnArm?(weapon.native?.category==='one handed gun'?'pistol':'two-handed'):null;
+  const hasPowerFist=kind===meleeEquipment&&weapon?.family==='power_fist';
+  let equippedParts=sourceParts;
+  if(hasPowerFist){
+   equippedParts=sourceParts.filter(part=>part.slot!=='RIGHT_GAUNTLET');
+   // In the studio the glove is displayed beside the marine until motion starts.
+   // Append its replacement armour last so shared donor meshes stay with the outfit.
+   if(includeAssemblyGauntlet)equippedParts.push(...sourceParts.filter(part=>part.slot==='RIGHT_GAUNTLET'));
+  }
+  const parts=equippedParts.flatMap(p=>p.option.forgeAstartes&&p.option.components?p.option.components.map((component,componentIndex)=>({slot:p.slot,option:{...p.option,...component,attachment:component.attachment,components:undefined,forgeAstartes:{...p.option.forgeAstartes,modelId:component.sourceAsset,componentIndex}}})):[p]),frameModel=c.forgeBodyFrame?astartes.resolveAstartesModel(astartesLibrary,c):null,file=frameModel?astartes.resourcePath(dataRoot,frameModel.glb):sourceFile(c.tpl,'.glb'),source=loadGLB(file),bytes=source.bytes,meta=readMetadata(frameModel?astartes.resourcePath(dataRoot,frameModel.metadata):sourceFile(c.tpl,'.json'));
   let old=source.json,bin=source.bin;
   if(old.meshes.length!==meta.meshes.length||old.meshes.some((m,i)=>m.name!==meta.meshes[i].name))throw Error('Source mesh identity check failed');
   const directAstartes=p=>!p.option.attachment&&p.option.forgeAstartes?.modelId===frameModel?.id&&!!frameModel;
@@ -65,9 +87,9 @@ export async function buildRecipe(input,{dataRoot,out,onlySlots}={}){
    if(!donorClass)throw Error('Foreign armour source is not in the packaged catalogue: '+ref.classId);
    const donorOption=donorClass.slots.find(x=>x.id===ref.slotId)?.options.find(x=>x.id===ref.optionId);
    if(!donorOption||JSON.stringify(donorOption.resolvedObjectIds)!==JSON.stringify(part.option.resolvedObjectIds))throw Error('Foreign armour catalogue identity mismatch');
-   const verified=sourceManifest.assets.find(a=>a.asset===ref.asset&&a.transformValidation==='passed'&&a.restSkinValidation==='passed'&&a.weightPackingValidation==='passed'&&a.skinProfileWeldValidation==='passed');
+   const verified=verifiedAssets.find(a=>a.asset===ref.asset&&a.transformValidation==='passed'&&a.restSkinValidation==='passed'&&a.weightPackingValidation==='passed'&&a.skinProfileWeldValidation==='passed');
    if(!verified)throw Error('Foreign armour source has not passed source validation');
-   const donor=loadGLB(path.join(sourceRoot,ref.asset+'.glb')),donorMeta=readMetadata(path.join(sourceRoot,ref.asset+'.json')),ids=new Set(donorOption.resolvedObjectIds);
+   const donor=loadGLB(sourceFile(ref.asset,'.glb')),donorMeta=readMetadata(sourceFile(ref.asset,'.json')),ids=new Set(donorOption.resolvedObjectIds);
    if(donorOption.forgeBionic){const bionic=leftBionic.loadBionicClass({dataRoot,classId:ref.classId,asset:ref.asset}),prepared=graftBionicModel(donor.json,donor.bin.length,bionic.addonDoc,bionic.addonBin,bionic.optionRecord);donor.json=prepared.json;donor.bin=Buffer.concat([donor.bin,prepared.appendBinary]);donorMeta.meshes.push(...prepared.meshRecords);donorMeta.objectMetadata??=[];donorMeta.objectMetadata.push(prepared.objectRecord)}
    const selected=donor.json.nodes.flatMap((n,i)=>n.mesh!==undefined&&ids.has(donorMeta.meshes[n.mesh].objectId)&&!importedSourceObjects.has('native:'+ref.asset+':'+donorMeta.meshes[n.mesh].objectId)&&sourceRender(donorMeta.meshes[n.mesh])?[i]:[]);
    if(!selected.length){if(donor.json.nodes.some(n=>n.mesh!==undefined&&ids.has(donorMeta.meshes[n.mesh].objectId)&&sourceRender(donorMeta.meshes[n.mesh])))continue;throw Error('Selected foreign armour has no render geometry')}
@@ -79,7 +101,7 @@ export async function buildRecipe(input,{dataRoot,out,onlySlots}={}){
   }
   for(let donorIndex=0;donorIndex<astartesParts.length;donorIndex++){
    const part=astartesParts[donorIndex],ref=part.option.forgeAstartes,model=astartes.resolveAstartesModel(astartesLibrary,ref.modelId);
-   const sourceOption=astartesLibrary.options.find(o=>o.id===ref.optionId&&o.slotId===ref.slotId),record=ref.componentIndex===undefined?sourceOption:sourceOption?.components?.[ref.componentIndex];
+   const sourceOption=astartesLibrary.options.find(o=>o.id===ref.optionId&&o.slotId===ref.slotId)||astartesLibrary.nativeShieldActors?.find(o=>o.id===ref.optionId&&o.slotId===ref.slotId),record=ref.componentIndex===undefined?sourceOption:sourceOption?.components?.[ref.componentIndex];
    if(!record||record.sourceAsset!==ref.modelId||JSON.stringify(record.resolvedObjectIds)!==JSON.stringify(part.option.resolvedObjectIds))throw Error('Astartes option catalogue identity mismatch');
    let cached=astartesDonors.get(model.id);if(!cached){cached={donor:loadGLB(astartes.resourcePath(dataRoot,model.glb)),donorMeta:readMetadata(astartes.resourcePath(dataRoot,model.metadata))};astartesDonors.set(model.id,cached)}
    const {donor,donorMeta}=cached,ids=new Set(record.resolvedObjectIds);
@@ -87,10 +109,18 @@ export async function buildRecipe(input,{dataRoot,out,onlySlots}={}){
    const selected=donor.json.nodes.flatMap((n,i)=>n.mesh!==undefined&&ids.has(donorMeta.meshes[n.mesh].objectId)&&!importedSourceObjects.has('astartes:'+model.id+':'+donorMeta.meshes[n.mesh].objectId)&&sourceRender(donorMeta.meshes[n.mesh])?[i]:[]);
    if(!selected.length){if(donor.json.nodes.some(n=>n.mesh!==undefined&&ids.has(donorMeta.meshes[n.mesh].objectId)&&sourceRender(donorMeta.meshes[n.mesh])))continue;throw Error('Selected Astartes armour has no render geometry')}
    for(const node of selected)importedSourceObjects.add('astartes:'+model.id+':'+donorMeta.meshes[donor.json.nodes[node].mesh].objectId);
-   const graft=record.attachment?graftAttachedModel(old,bin.length,donor.json,donor.bin,{selectedNodes:selected,meshRecords:donorMeta.meshes,slotId:part.slot,sourceModelId:model.id,...record.attachment,objectIdBase:1200000000+donorIndex*100000}):graftCrossClassModel(old,bin.length,donor.json,donor.bin,{selectedNodes:selected,meshRecords:donorMeta.meshes,slotId:part.slot,sourceClassId:model.sourceClassId,objectIdBase:1200000000+donorIndex*100000});
+   const graft=record.attachment?graftAttachedModel(old,bin.length,donor.json,donor.bin,{selectedNodes:selected,meshRecords:donorMeta.meshes,slotId:part.slot,sourceModelId:model.id,...shieldAttachment(old,model.id,record.attachment,s.shieldMount,shieldGrip),objectIdBase:1200000000+donorIndex*100000}):graftCrossClassModel(old,bin.length,donor.json,donor.bin,{selectedNodes:selected,meshRecords:donorMeta.meshes,slotId:part.slot,sourceClassId:model.sourceClassId,objectIdBase:1200000000+donorIndex*100000});
    old=graft.json;bin=Buffer.concat([bin,graft.appendBinary]);meta.meshes.push(...graft.meshRecords.map((record,i)=>({...record,forgeAstartesModel:model.id,forgeAstartesSourceMesh:donor.json.nodes[selected[i]].mesh})));meta.objectMetadata??=[];meta.objectMetadata.push(...graft.objectRecords);
    for(const id of graft.objectIds){objectIds.add(id);slotByObjectId.set(id,part.slot)}
    graftDiagnostics.push({...graft.diagnostics,astartesModel:model.id,astartesOption:sourceOption.sourceOptionId,...(ref.componentIndex!==undefined?{componentIndex:ref.componentIndex}:{})});
+  }
+  const weaponSource=weapon?loadGLB(weapon.modelPath):null;
+  if(weapon){
+   const graft=equipWeaponModel(old,bin.length,weaponSource,weapon,kind);
+   old=graft.json;bin=Buffer.concat([bin,graft.appendBinary]);meta.meshes.push(...graft.meshRecords);
+   meta.objectMetadata??=[];meta.objectMetadata.push(...graft.objectRecords);
+   for(const id of graft.objectIds){objectIds.add(id);slotByObjectId.set(id,kind.slot)}
+   graftDiagnostics.push(graft.diagnostics);
   }
   const decalByObjectId=new Map();
   for(const [decalSlot,appearance]of Object.entries(s.appearance?.decals||{})){
@@ -132,33 +162,51 @@ export async function buildRecipe(input,{dataRoot,out,onlySlots}={}){
   const collarNodes=new Set(customHelmet?old.nodes.flatMap((n,i)=>n.mesh!==undefined&&nativeHelmetCollar(meta.meshes[n.mesh],customHelmet)?[i]:[]):[]);
   if(customHelmet&&collarNodes.size!==1)throw Error('Custom STL native neck seal could not be verified: '+customHelmet.id);
   const selectedNodes=new Set(old.nodes.flatMap((n,i)=>n.mesh!==undefined&&(collarNodes.has(i)||objectIds.has(meta.meshes[n.mesh].objectId)&&sourceRender(meta.meshes[n.mesh]))?[i]:[]));
+  const shieldFit=fitEquippedShield(old,bin,selectedNodes,shieldGrip);
+  if(shieldFit)graftDiagnostics.push({shieldMount:shieldFit});
   const collarMeshes=new Set([...collarNodes].map(i=>old.nodes[i].mesh));
   if(!selectedNodes.size){const error=Error('Recipe contains no geometry');error.code='no_geometry';throw error}
   const sourceOwners=new Set([...selectedNodes].map(i=>meta.meshes[old.nodes[i].mesh].objectId));
   for(const id of objectIds)if(!sourceOwners.has(id)&&meta.meshes.some(m=>m.objectId===id&&sourceRender(m)))throw Error('Missing requested source object '+id);
-  const motion=s.motion||null;
-  const binding=motion?resolveMotionBinding(motionConfig,s.classId,motion.gait,motion.stance):null;if(binding&&binding.asset!==c.tpl)throw Error('Motion and body template do not match');
-  const clipPath=binding?path.join(dataRoot,'assets/animations',binding.output):null;
+  const clipPath=binding&&!omitAnimation?path.join(dataRoot,'assets/animations',binding.output):null;
   if(clipPath&&!fs.existsSync(clipPath))throw Error('The selected motion clip is not prepared locally');
-  const clip=clipPath?read(clipPath):null,previewChannels=clip?filterServoMotionChannels(motionPreviewChannels(clip,binding),servoPose.applied):[];
+  const sourceClip=clipPath?read(clipPath):null;
+  const clip=sourceClip&&kind?.field==='firearm'?resolveEquippedMotionData(sourceClip,binding):sourceClip;
+  const previewChannels=clip?filterServoMotionChannels(motionPreviewChannels(clip,binding),servoPose.applied,!!binding.firearm):[];
   const byName=new Map(old.nodes.map((n,i)=>[n.name,i])),parent=new Map();old.nodes.forEach((n,i)=>(n.children||[]).forEach(ch=>parent.set(ch,i)));
   const matched=clip?previewChannels.filter(ch=>byName.has(ch.name)):[],missing=clip?previewChannels.filter(ch=>!byName.has(ch.name)).map(c=>c.name):[];
   const helpers=old.nodes.flatMap((n,i)=>n.extras?.forgeBionicHelper||n.extras?.forgeLeftBionicHelper||n.extras?.forgeCrossClassHelper?[i]:[]);
   const keep=new Set([...selectedNodes,...old.skins.flatMap(s=>s.joints),...helpers,...matched.map(ch=>byName.get(ch.name))]);for(const id of [...keep])for(let p=parent.get(id);p!==undefined;p=parent.get(p))keep.add(p);
   const nodeIds=[...keep].sort((a,b)=>a-b),nodeMap=new Map(nodeIds.map((id,i)=>[id,i])),meshIds=[...new Set([...selectedNodes].map(i=>old.nodes[i].mesh))].sort((a,b)=>a-b),meshMap=new Map(meshIds.map((id,i)=>[id,i]));
   const g={asset:{version:'2.0',generator:'Iron Hands Forge '+VERSION,extras:{recipe:s,catalog:recipe.catalog,sourceVersion:5,sourceAsset:c.tpl,sourceSHA256:hash(bytes),...(c.forgeBodyFrame?{forgeBodyFrame:c.forgeBodyFrame}:{}),prototypeMaterials:true,servoStartupPose:servoSummary,forgeServoPose:servoSummary}},scene:0,scenes:[{name:s.role,nodes:old.scenes[old.scene||0].nodes.filter(n=>nodeMap.has(n)).map(n=>nodeMap.get(n))}],nodes:nodeIds.map(id=>{const n=structuredClone(old.nodes[id]);if(n.mesh!==undefined){if(selectedNodes.has(id)){const mi=n.mesh;n.mesh=meshMap.get(mi);n.extras={...n.extras,source_name:old.meshes[mi].name,sourceObjectId:meta.meshes[mi].objectId,forgeSlot:collarNodes.has(id)?'HELMET':slotByObjectId.get(meta.meshes[mi].objectId)||n.extras?.forgeSlot,...(collarNodes.has(id)?{forgeNativeNeckSeal:true}:{})}}else{delete n.mesh;delete n.skin}}if(n.children)n.children=n.children.filter(n=>nodeMap.has(n)).map(n=>nodeMap.get(n));delete n.camera;return n}),skins:old.skins.map(s=>({...structuredClone(s),joints:s.joints.map(n=>nodeMap.get(n)),...(s.skeleton===undefined?{}:{skeleton:nodeMap.get(s.skeleton)})})),meshes:meshIds.map(id=>{const mesh=structuredClone(old.meshes[id]);mesh.extras={...mesh.extras,forgeSlot:collarMeshes.has(id)?'HELMET':slotByObjectId.get(meta.meshes[id].objectId)||mesh.extras?.forgeSlot};return mesh}),materials:[],animations:[],buffers:[{byteLength:0}],bufferViews:[],accessors:[]};
+  if(hasPowerFist&&includeAssemblyGauntlet){
+   const retainedObjectIds=new Set(nativeParts.filter(part=>part.slot!=='RIGHT_GAUNTLET').flatMap(part=>part.option.resolvedObjectIds));
+   for(const node of g.nodes){
+    if(node.mesh===undefined||node.extras?.forgeSlot!=='RIGHT_GAUNTLET'||retainedObjectIds.has(node.extras.sourceObjectId))continue;
+    node.extras.forgeAssemblyOnly=true;
+    g.meshes[node.mesh].extras.forgeAssemblyOnly=true;
+   }
+  }
   const chunks=[],views=new Map(),accessors=new Map();let length=0;
   function addView(data,target){const pad=(-length)&3;if(pad){chunks.push(Buffer.alloc(pad));length+=pad}const id=g.bufferViews.length;g.bufferViews.push({buffer:0,byteOffset:length,byteLength:data.length,...(target?{target}:{})});chunks.push(data);length+=data.length;return id}
   function view(id){if(views.has(id))return views.get(id);const v=old.bufferViews[id],n=addView(bin.subarray(v.byteOffset||0,(v.byteOffset||0)+v.byteLength),v.target);if(v.byteStride)g.bufferViews[n].byteStride=v.byteStride;views.set(id,n);return n}
   function acc(id){if(accessors.has(id))return accessors.get(id);const a=structuredClone(old.accessors[id]);if(a.sparse)throw Error('Sparse accessors not supported');a.bufferView=view(a.bufferView);const n=g.accessors.length;g.accessors.push(a);accessors.set(id,n);return n}
   function floats(values,type,count,min,max){const b=Buffer.alloc(values.length*4);values.forEach((v,i)=>{if(!Number.isFinite(v))throw Error('Nonfinite animation value');b.writeFloatLE(v,i*4)});const id=g.accessors.length;g.accessors.push({bufferView:addView(b),componentType:5126,count,type,...(min?{min}:{}),...(max?{max}:{})});return id}
   const materials=new Map(),decalTextures=new Map();
+  const writeWeapon=weaponSource?createWeaponPrimitiveWriter({output:g,source:weaponSource,weapon,kind,soldier:s,linear,addView,remapAccessor:acc}):null;
   for(let mi=0;mi<g.meshes.length;mi++){
-   const mesh=g.meshes[mi],sourceObjectId=meta.meshes[meshIds[mi]].objectId,decal=decalByObjectId.get(sourceObjectId);
-   for(const p of mesh.primitives){
-    if(p.indices!==undefined)p.indices=acc(p.indices);
-    p.attributes=Object.fromEntries(Object.entries(p.attributes).map(([k,v])=>[k.startsWith('COLOR_')?'_SM2_'+k:k,acc(v)]));
+   const mesh=g.meshes[mi],record=meta.meshes[meshIds[mi]],sourceObjectId=record.objectId,decal=decalByObjectId.get(sourceObjectId),weaponMesh=record.forgeWeaponSourceMesh;
+   const weaponPrimitives=[];
+   for(const [pi,p] of mesh.primitives.entries()){
+    if(weaponMesh===undefined&&p.indices!==undefined)p.indices=acc(p.indices);
+    const attributes=Object.entries(p.attributes).filter(([name])=>weaponMesh===undefined||!name.startsWith('COLOR_'));
+    p.attributes=Object.fromEntries(attributes.map(([k,v])=>[k.startsWith('COLOR_')?'_SM2_'+k:k,acc(v)]));
     if(p.targets)p.targets=p.targets.map(t=>Object.fromEntries(Object.entries(t).map(([k,v])=>[k,acc(v)])));
+
+    if(weaponMesh!==undefined){
+     weaponPrimitives.push(...writeWeapon(weaponMesh,pi,p));
+     continue;
+    }
     const key=(decal?'decal|'+decal.slot+'|'+decal.decalId:p.material+'|'+mesh.name);
     if(!materials.has(key)){
      materials.set(key,g.materials.length);
@@ -166,10 +214,11 @@ export async function buildRecipe(input,{dataRoot,out,onlySlots}={}){
       let texture=decalTextures.get(decal);
       if(texture===undefined){g.images??=[];g.textures??=[];g.samplers??=[{...NATIVE_DECAL_SAMPLER}];const image=g.images.length;g.images.push({name:decal.decalId,bufferView:addView(decal.png),mimeType:'image/png'});texture=g.textures.length;g.textures.push({source:image,sampler:0});decalTextures.set(decal,texture)}
       g.materials.push({name:'Iron Hands / '+decal.decalId,pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],baseColorTexture:{index:texture,texCoord:0},metallicFactor:0,roughnessFactor:.65},alphaMode:'BLEND',doubleSided:false,extras:{forgeDecal:true,forgeSlot:decal.slot,nativeUV0:true,sourceDecal:decal.decalId,diagnostics:decal.diagnostics}});
-     }else g.materials.push(prototypeMaterial(old.materials[p.material],mesh.extras?.forgeLeftBionic?'preview_steel '+mesh.name:mesh.name,s.paint,s,mesh.extras?.forgeSlot));
+     }else g.materials.push(prototypeMaterial(old.materials[p.material],mesh.extras?.forgeLeftBionic?'preview_steel '+mesh.name:mesh.name,s,mesh.extras?.forgeSlot));
     }
     p.material=materials.get(key);
    }
+   if(weaponMesh!==undefined)mesh.primitives=weaponPrimitives;
   }
 
   for(const skin of g.skins)skin.inverseBindMatrices=acc(skin.inverseBindMatrices);
@@ -190,7 +239,13 @@ export async function buildRecipe(input,{dataRoot,out,onlySlots}={}){
   const json=Buffer.from(JSON.stringify(g)),jp=Buffer.concat([json,Buffer.alloc((-json.length)&3,32)]),payload=Buffer.concat([...chunks,Buffer.alloc((-length)&3)]),h=Buffer.alloc(20),bh=Buffer.alloc(8),total=28+jp.length+payload.length;
   h.writeUInt32LE(0x46546c67,0);h.writeUInt32LE(2,4);h.writeUInt32LE(total,8);h.writeUInt32LE(jp.length,12);h.writeUInt32LE(0x4e4f534a,16);bh.writeUInt32LE(payload.length,0);bh.writeUInt32LE(0x004e4942,4);
   const name='soldier-'+String(index+1).padStart(2,'0')+'-'+hash(JSON.stringify(s)).slice(0,12)+'.glb',target=path.join(out,name),output=Buffer.concat([h,jp,bh,payload]);fs.writeFileSync(target,output);
-  files.push({id:s.id,role:s.role,file:name,sha256:hash(output),classId:s.classId,source:c.tpl,sourceVersion:5,crossClassGrafts:graftDiagnostics,servoStartupPose:servoSummary,...(customHelmet?{customSTL:g.asset.extras.forgeCustomSTL}:{}),sourceObjectIds:[...objectIds],meshes:g.meshes.length,vertices:g.meshes.reduce((n,m)=>n+m.primitives.reduce((n,p)=>n+g.accessors[p.attributes.POSITION].count,0),0),motion:clip?motion:null,sourceClipSHA256:clip?.sourceSha256});
+  const vertices=g.meshes.reduce((total,mesh)=>{
+   const positions=mesh.primitives.map(p=>p.attributes.POSITION);
+   const buffers=kind&&mesh.extras?.[kind.marker]?new Set(positions):positions;
+   for(const accessor of buffers)total+=g.accessors[accessor].count;
+   return total;
+  },0);
+  files.push({id:s.id,role:s.role,file:name,sha256:hash(output),classId:s.classId,source:c.tpl,sourceVersion:5,crossClassGrafts:graftDiagnostics,servoStartupPose:servoSummary,...(weapon?{[kind.field]:weapon.id}:{}),...(customHelmet?{customSTL:g.asset.extras.forgeCustomSTL}:{}),sourceObjectIds:[...objectIds],meshes:g.meshes.length,vertices,motion:clip?motion:null,sourceClipSHA256:clip?.sourceSha256});
  }
  const result={schema:'iron-hands-forge-build-v1',recipe,files,materialStatus:'Preview armour materials; native-UV Iron Hands decals are locally baked and embedded; game PBR and secondary physics remain separate',createdAt:new Date().toISOString()};fs.writeFileSync(path.join(out,'build-manifest.json'),JSON.stringify(result,null,2));return result;
 }

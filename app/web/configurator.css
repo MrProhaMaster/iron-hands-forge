@@ -4,3 +4,18 @@
 @media(min-width:801px){.roster,.parts-panel,.studio{min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#4c5b65 transparent}.studio{overflow-x:hidden}#stage{flex:1 0 450px}}
 
 #slot-subnav{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}#slot-subnav[hidden]{display:none}#slot-subnav button{font-size:12px;min-height:40px;padding:7px 10px}#categories button{min-height:44px}.heraldry .placement-note{font-size:11px;color:var(--muted);margin:4px 0 0}.heraldry .emblem-colors{border:0;padding:0;margin:14px 0}.heraldry .emblem-colors legend{font-size:11px;color:var(--muted);padding:0}.heraldry .emblem-colors .paint-row{margin:7px 0}
+
+#faction-switch,#shield-mount{border:0;padding:0;margin:16px 0;min-width:0}
+#faction-switch legend,#shield-mount legend{padding:0;margin-bottom:6px;color:#c2ccd2;font-size:12px}
+.segmented-choices{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.segmented-choices label{position:relative;min-width:0}
+.segmented-choices input{position:absolute;inset:0;margin:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.segmented-choices span{display:grid;place-items:center;min-height:44px;border:1px solid var(--line);border-radius:5px;background:var(--raised);color:var(--muted);font-size:12px}
+.segmented-choices input:hover+span{border-color:#71828e}
+.segmented-choices input:checked+span{border-color:var(--accent);background:#3b3529;color:#ffdb93;font-weight:600}
+.segmented-choices input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
+.segmented-choices input:disabled{cursor:default}
+.segmented-choices input:disabled+span{opacity:.45}
+@media(max-width:560px){#faction-switch{grid-column:1/-1;grid-row:3;margin:10px 0}}
+
+.motion-row [hidden]{display:none}

@@ -11,6 +11,7 @@ const {loadCustomStlLibrary,customStlSummary,DIRECTORY:CUSTOM_STL_DIRECTORY,MANI
 const {inspectServoLibrary,SERVO_DIRECTORY,SERVO_MANIFEST}=createRequire(import.meta.url)('../shared/resource-library.cjs');
 
 const APP_ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const CHAOS_DIRECTORY='assets/customization/chaos-v1';
 const MODEL_ROOT='assets/characters/SM2-retail-constructors/source-v5';
 const BUNDLE_FILE='bundle-manifest.json';
 export const BUNDLE_SCHEMA='iron-hands-forge-resource-bundle';
@@ -81,6 +82,37 @@ function glbSummary(file){
 function astartesSummary(library){return{ready:library.ready,profiles:library.profiles.length,options:library.options.length,models:library.models.length,unavailable:library.unavailableOptions?.length||0}}
 function ironHandsSummary(library){return{ready:library.ready,decals:library.decals.filter(d=>d.material!=='default').length,textures:Object.keys(library.textures).length,carrierLibraries:library.classes.length,nativeCarriers:library.classes.reduce((sum,c)=>sum+c.carriers.length,0)}}
 
+function includeWeaponResources(root,files,{kind,animationDir,modelDir,rowsKey,gripsKey}){
+  const carryFile=animationDir+'/manifest.json';
+  if(fs.existsSync(path.join(root,carryFile))){
+    const carry=readJSON(regularFile(root,carryFile));
+    if(carry.schema!=='iron-hands-forge-'+kind+'-motion-v1'||!carry.completed||!Array.isArray(carry.clips)||carry.clips.length!==2||new Set(carry.clips.map(c=>c.gait)).size!==2)throw Error('Incomplete '+kind+' motion library');
+    files.add(carryFile);
+    for(const clip of carry.clips){
+      const relative='assets/animations/'+safeRelative(clip.output),file=regularFile(root,relative);
+      if(!['walk','run'].includes(clip.gait)||!relative.startsWith(animationDir+'/')||hashFile(file)!==clip.sha256)throw Error('Invalid '+kind+' animation: '+clip.gait);
+      const motion=readJSON(file);
+      if(!Object.keys(motion[gripsKey]||{}).length||!motion.channels?.length||motion.times?.length!==clip.frameCount)throw Error('Incomplete weapon grips for '+clip.gait);
+      files.add(relative);
+    }
+  }
+  const manifest=modelDir+'/manifest.json';
+  if(!fs.existsSync(path.join(root,manifest)))return;
+  const weapons=readJSON(regularFile(root,manifest))[rowsKey];
+  if(!Array.isArray(weapons)||!weapons.length||new Set(weapons.map(w=>w.id)).size!==weapons.length)throw Error('Invalid '+kind+' catalogue');
+  files.add(manifest);
+  for(const w of weapons){
+    if(!['loyalist','chaos'].includes(w.faction)||!w.id?.startsWith(w.faction+'-')||!w.family||!w.label)throw Error('Invalid '+kind+' identity');
+    const relative=modelDir+'/'+safeRelative(w.file),file=regularFile(root,relative);
+    if(!relative.endsWith('.glb')||hashFile(file)!==w.sha256)throw Error('Invalid '+kind+' checksum: '+w.id);
+    const gltf=glbSummary(file);
+    assertPortableJSON(gltf,w.id);
+    if([...gltf.buffers||[],...gltf.images||[]].some(x=>x.uri&&!x.uri.startsWith('data:')))throw Error('External weapon dependency: '+w.id);
+    files.add(relative);
+  }
+  return {weaponIds:weapons.map(w=>w.id).sort()};
+}
+
 function inspectData(dataRoot){
   const root=path.resolve(dataRoot),bindings=readJSON(path.join(APP_ROOT,'shared/motion-bindings.json'));
   const registry=readJSON(regularFile(root,'production/roster/armor-options.json'));
@@ -107,6 +139,24 @@ function inspectData(dataRoot){
     }
   }
   if(astartes.ready){files.add(ASTARTES_MANIFEST);for(const record of astartes.files)files.add(safeRelative(record.path));for(const model of astartes.models)assertPortableJSON(glbSummary(regularFile(root,model.glb)),model.id);}
+  const meleeSummary=includeWeaponResources(root,files,{kind:'melee',animationDir:'assets/animations/SM2-melee',modelDir:'assets/customization/melee-v1',rowsKey:'weapons',gripsKey:'meleeGrips'});
+  const firearmSummary=includeWeaponResources(root,files,{kind:'firearm',animationDir:'assets/animations/SM2-firearms',modelDir:'assets/customization/firearms-v1',rowsKey:'firearms',gripsKey:'firearmGrips'});
+  const chaosFile=CHAOS_DIRECTORY+'/catalog.json';
+  let chaosSummary;
+  if(fs.existsSync(path.join(root,chaosFile))){
+    const chaos=readJSON(regularFile(root,chaosFile));
+    if(chaos.schema!=='iron-hands-forge-chaos-v1'||!Array.isArray(chaos.assets)||!chaos.assets.length)throw Error('Invalid Chaos catalogue');
+    chaosSummary={classIds:chaos.classes.map(c=>c.id),assetCount:chaos.assets.length};
+    files.add(chaosFile);
+    for(const item of chaos.assets){
+      if(!/^cc_ch_constructor_[a-z0-9_]+$/.test(item.asset)||PROOF.some(key=>item[key]!=='passed'))throw Error('Invalid Chaos constructor');
+      for(const [suffix,hash] of [['.glb',item.glbSha256],['.json',item.metadataSha256]]){
+        const relative=CHAOS_DIRECTORY+'/'+item.asset+suffix;
+        if(hashFile(regularFile(root,relative))!==hash)throw Error('Invalid Chaos resource checksum: '+relative);
+        files.add(relative);
+      }
+    }
+  }
   const assets=[],summaries=[];
   for(const entry of classes){
     if(!/^cc_sm_constructor_[a-z0-9_]+$/.test(entry.tpl)||bindings.classes[entry.id].asset!==entry.tpl)throw Error('Invalid class/model binding: '+entry.id);
@@ -126,7 +176,7 @@ function inspectData(dataRoot){
     if(!Array.isArray(clipData.times)||!clipData.times.length||!Array.isArray(clipData.channels)||!clipData.channels.length)throw Error('Invalid motion clip: '+relative);
     files.add(relative);
   }
-  return {root,registry,paints,source,motion,assets,ironHands,servo,astartes,customStl,classes:summaries,files:[...files].sort()};
+  return {root,registry,paints,source,motion,assets,ironHands,servo,astartes,customStl,chaosSummary,meleeSummary,firearmSummary,classes:summaries,files:[...files].sort()};
 }
 
 function listFiles(root){
@@ -155,14 +205,14 @@ export function bundleResources(dataRoot,outputRoot){
     const input=regularFile(data.root,relative),target=path.join(out,relative);
     fs.mkdirSync(path.dirname(target),{recursive:true});
     if(relative.endsWith('.json')){
-      const preserveCustomization=[IRON_HANDS_DIRECTORY,SERVO_DIRECTORY,ASTARTES_DIRECTORY,CUSTOM_STL_DIRECTORY].some(dir=>relative.startsWith(dir+'/'));
+      const preserveCustomization=[IRON_HANDS_DIRECTORY,SERVO_DIRECTORY,ASTARTES_DIRECTORY,CUSTOM_STL_DIRECTORY,CHAOS_DIRECTORY,'assets/customization/melee-v1','assets/animations/SM2-melee','assets/customization/firearms-v1','assets/animations/SM2-firearms'].some(dir=>relative.startsWith(dir+'/'));
       const value=preserveCustomization?readJSON(input):jsonFiles.get(relative)??sanitizeJSON(readJSON(input),data.root);assertPortableJSON(value,relative);
       // The optional subset has its own hashes. Preserve its already-portable JSON bytes.
       if(preserveCustomization)fs.copyFileSync(input,target,fs.constants.COPYFILE_EXCL);else writeAtomic(target,jsonBytes(value));
     }else fs.copyFileSync(input,target,fs.constants.COPYFILE_EXCL);
     entries.push({path:relative,bytes:fs.statSync(target).size,sha256:hashFile(target)});
   }
-  const manifest={schema:BUNDLE_SCHEMA,version:1,appVersion:readJSON(path.join(APP_ROOT,'package.json')).version,sourceGame:'Space Marine 2',gameBuild:String(data.registry.gameBuild||data.source.gameBuild||'unknown'),classIds:data.classes.map(item=>item.id),classes:data.classes,counts:{classes:data.classes.length,armorOptions:data.classes.reduce((sum,item)=>sum+item.optionCount,0),files:entries.length},files:entries,customization:{astartes:astartesSummary(data.astartes),customStl:customStlSummary(data.customStl),ironHands:ironHandsSummary(data.ironHands),servoPose:{ready:data.servo.ready,channels:data.servo.profile?.channels.length||0}},materialMode:'forge-preview-colours',createdAt:new Date().toISOString()};
+  const manifest={schema:BUNDLE_SCHEMA,version:1,appVersion:readJSON(path.join(APP_ROOT,'package.json')).version,sourceGame:'Space Marine 2',gameBuild:String(data.registry.gameBuild||data.source.gameBuild||'unknown'),classIds:data.classes.map(item=>item.id),classes:data.classes,counts:{classes:data.classes.length,armorOptions:data.classes.reduce((sum,item)=>sum+item.optionCount,0),files:entries.length},files:entries,customization:{...(data.firearmSummary?{firearms:data.firearmSummary}:{}),...(data.meleeSummary?{melee:data.meleeSummary}:{}),...(data.chaosSummary?{chaos:data.chaosSummary}:{}),astartes:astartesSummary(data.astartes),customStl:customStlSummary(data.customStl),ironHands:ironHandsSummary(data.ironHands),servoPose:{ready:data.servo.ready,channels:data.servo.profile?.channels.length||0}},materialMode:'forge-preview-colours',createdAt:new Date().toISOString()};
   writeAtomic(path.join(out,BUNDLE_FILE),jsonBytes(manifest));
   return verifyBundle(out);
 }
@@ -182,6 +232,9 @@ export function verifyBundle(bundleRoot){
   }
   assertPortableJSON(manifest,BUNDLE_FILE);
   const data=inspectData(root);
+  if(JSON.stringify(data.firearmSummary)!==JSON.stringify(manifest.customization?.firearms))throw Error('Resource bundle firearm inventory does not match its runtime catalogue');
+  if(JSON.stringify(data.meleeSummary)!==JSON.stringify(manifest.customization?.melee))throw Error('Resource bundle melee inventory does not match its runtime catalogue');
+  if(JSON.stringify(data.chaosSummary)!==JSON.stringify(manifest.customization?.chaos))throw Error('Resource bundle Chaos inventory does not match its runtime catalogue');
   if((data.customStl.ready||manifest.customization?.customStl!==undefined)&&JSON.stringify(manifest.customization?.customStl)!==JSON.stringify(customStlSummary(data.customStl)))throw Error('Resource bundle Custom STL inventory does not match its runtime catalogue');
   if((data.astartes.ready||manifest.customization?.astartes!==undefined)&&JSON.stringify(manifest.customization?.astartes)!==JSON.stringify(astartesSummary(data.astartes)))throw Error('Resource bundle Astartes inventory does not match its runtime catalogue');
   if((data.servo.ready||manifest.customization?.servoPose!==undefined)&&JSON.stringify(manifest.customization?.servoPose)!==JSON.stringify({ready:data.servo.ready,channels:data.servo.profile?.channels.length||0}))throw Error('Resource bundle servo inventory does not match its runtime profile');

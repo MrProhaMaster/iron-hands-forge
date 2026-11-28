@@ -94,11 +94,8 @@ test('migration preserves appearance through server draft/save, recipe JSON expo
 
 
 test('actual single-workspace transfer handlers preserve appearance and expose only one-marine creation',async()=>{
- const codecURL=new URL('../shared/recipe-codec.mjs',import.meta.url).href;
- const policyURL=new URL('../shared/motion-policy.mjs',import.meta.url).href;
  const source=fs.readFileSync(new URL('../app/web/forge-tools.js',import.meta.url),'utf8')
-  .replace("from '/shared/recipe-codec.mjs'","from '"+codecURL+"'")
-  .replace("from '/shared/motion-policy.mjs'","from '"+policyURL+"'");
+  .replace(/from '(\/shared\/[^']+)'/g, (_, file) => "from '" + new URL('..' + file, import.meta.url).href + "'");
  const elements=new Map(),element=id=>{if(!elements.has(id))elements.set(id,{value:'',textContent:'',hidden:false,disabled:false,showModal(){},close(){},focus(){},select(){}});return elements.get(id)};
  const previousDocument=globalThis.document;globalThis.document={getElementById:element,createElement:()=>({innerHTML:''}),body:{append(){}}};
  try{

@@ -50,7 +50,7 @@ function color(value, path) {
 }
 function soldier(value, index) {
   const path = `soldiers[${index}]`;
-  const v = object(value, ['id','role','classId','selection','paint'], ['motion','appearance'], path);
+  const v = object(value, ['id','role','classId','selection','paint'], ['motion','appearance','shieldMount'], path);
   const s = v.selection;
   if (!s || typeof s !== 'object' || Array.isArray(s) || ![Object.prototype, null].includes(Object.getPrototypeOf(s))) fail('INVALID_SCHEMA', `${path}.selection must be a plain object`);
   const selection = {};
@@ -63,11 +63,19 @@ function soldier(value, index) {
   const p = object(v.paint, ['armor','metal','lenses'], [], `${path}.paint`);
   const result = {id:id(v.id,`${path}.id`), role:id(v.role,`${path}.role`), classId:id(v.classId,`${path}.classId`), selection,
     paint:{armor:color(p.armor,`${path}.paint.armor`),metal:color(p.metal,`${path}.paint.metal`),lenses:color(p.lenses,`${path}.paint.lenses`)}};
+  if (own(v,'shieldMount')) {
+    if (!['arm','backpack'].includes(v.shieldMount)) fail('INVALID_SCHEMA', path+'.shieldMount must be arm or backpack');
+    result.shieldMount = v.shieldMount;
+  }
   if (own(v,'motion')) {
-    const m = object(v.motion, ['gait','stance','speedPct','inPlace'], [], `${path}.motion`);
-    if (!['walk','run'].includes(m.gait) || !['unarmed','armed'].includes(m.stance) ||
+    const m = object(v.motion, ['gait','stance','speedPct','inPlace'], ['meleeWeapon','firearm'], `${path}.motion`);
+    if (!['walk','run'].includes(m.gait) || !['unarmed','armed','melee'].includes(m.stance) ||
+        (m.stance==='melee') !== own(m,'meleeWeapon') ||
+        (own(m,'firearm') && m.stance!=='armed') ||
         !Number.isInteger(m.speedPct) || m.speedPct < 50 || m.speedPct > 200 || m.inPlace !== true) fail('INVALID_SCHEMA', `${path}.motion is invalid`);
     result.motion = {gait:m.gait,stance:m.stance,speedPct:m.speedPct,inPlace:true};
+    if (own(m,'firearm')) result.motion.firearm=id(m.firearm,path+'.motion.firearm');
+    if (m.stance==='melee') result.motion.meleeWeapon=id(m.meleeWeapon,path+'.motion.meleeWeapon');
   }
   if (own(v,'appearance')) {
     try {result.appearance=normalizeAppearance(v.appearance);}catch(error){fail('INVALID_SCHEMA',error.message);}

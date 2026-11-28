@@ -56,6 +56,31 @@ test('bundle contains complete offline runtime data with source-identical geomet
   }finally{removeFixture(f.base)}
 });
 
+for(const kind of ['melee','firearm'])test('bundling retains '+kind+' grips and model bytes',()=>{
+  const f=fixture();
+  try{
+    const ranged=kind==='firearm',dir=ranged?'firearms':'melee',family=ranged?'bolt_rifle':'chainsword';
+    const models='assets/customization/'+dir+'-v1',anim='assets/animations/SM2-'+dir;
+    const weapon=family+'.glb',weaponId='chaos-'+family;
+    fs.mkdirSync(path.join(f.source,models),{recursive:true});
+    const model=path.join(f.source,models,weapon);
+    fs.copyFileSync(path.join(f.source,MODEL,f.classes[0].tpl+'.glb'),model);
+    writeJSON(path.join(f.source,models,'manifest.json'),{[ranged?'firearms':'weapons']:[{id:weaponId,faction:'chaos',label:family,family,file:weapon,sha256:digest(model)}]});
+    const clips=['walk','run'].map(gait=>{
+      const output='SM2-'+dir+'/decoded/'+gait+'.animation.json',file=path.join(f.source,'assets/animations',output);
+      writeJSON(file,{channels:[{name:'HANDR'}],times:[0,1],[kind+'Grips']:{[weaponId]:{}}});
+      return {output,gait,frameCount:2,sha256:digest(file)};
+    });
+    writeJSON(path.join(f.source,anim,'manifest.json'),{schema:'iron-hands-forge-'+kind+'-motion-v1',completed:true,clips});
+    bundleResources(f.source,f.out);
+    const manifest=readJSON(path.join(f.out,'bundle-manifest.json'));
+    assert.deepEqual(manifest.customization[dir].weaponIds,[weaponId]);
+    assert.equal(digest(path.join(f.out,models,weapon)),digest(model));
+    for(const c of clips)assert.equal(digest(path.join(f.out,'assets/animations',c.output)),c.sha256);
+    assert.equal(verifyBundle(f.out).ok,true);
+  }finally{removeFixture(f.base)}
+});
+
 test('bundle rejects incomplete class data or failed canonical validation before writing output',()=>{
   const f=fixture();try{
     const file=path.join(f.source,MODEL,'manifest.json'),manifest=readJSON(file);manifest.assets[0].skinProfileWeldValidation='failed';writeJSON(file,manifest);

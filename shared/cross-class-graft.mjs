@@ -24,10 +24,10 @@ export function readGraftAccessor(doc,bin,id){
  return{accessor:a,width,read(row,col){let value=view[getters[a.componentType]](at+row*stride+col*size,true);
   if(a.normalized&&a.componentType!==5126){const max={5120:127,5121:255,5122:32767,5123:65535,5125:4294967295}[a.componentType];value=a.componentType===5120||a.componentType===5122?Math.max(-1,value/max):value/max}return value}};
 }
-export function graftCrossClassModel(baseDoc,baseBinLength,donorDoc,donorBin,{selectedNodes,meshRecords=[],slotId,sourceClassId,objectIdBase=1000000000,forceVisible=false}={}){
+export function graftCrossClassModel(baseDoc,baseBinLength,donorDoc,donorBin,{selectedNodes,meshRecords=[],slotId,sourceClassId,objectIdBase=1000000000,forceVisible=false,additionalTargetJoints=[]}={}){
  if(!Array.isArray(selectedNodes)||!selectedNodes.length)fail('no selected donor geometry');
  const json=structuredClone(baseDoc);json.nodes??=[];json.meshes??=[];json.materials??=[];json.bufferViews??=[];json.accessors??=[];json.skins??=[];
- const donorH=hierarchy(donorDoc),targetH=hierarchy(json),targetJointIds=new Set(json.skins.flatMap(s=>s.joints||[]));
+ const donorH=hierarchy(donorDoc),targetH=hierarchy(json),targetJointIds=new Set([...json.skins.flatMap(s=>s.joints||[]),...additionalTargetJoints]);
  // Only skeletal names may alias: a source mesh sharing a group name is never a bone.
  for(const i of [...targetJointIds])for(let p=targetH.parent.get(i);p!==undefined;p=targetH.parent.get(p))targetJointIds.add(p);
  const targetByName=new Map(),existingHelpers=new Map();

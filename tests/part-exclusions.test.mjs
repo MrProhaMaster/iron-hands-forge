@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {partNameExclusion,excludedPartSelection} from '../shared/part-exclusions.mjs';
+import {partNameExclusion,excludedPartSelection,clearRetiredGrooming} from '../shared/part-exclusions.mjs';
 import {augmentCustomizationRegistry} from '../shared/customization-catalog.mjs';
 const part=(id,label,extra={})=>({id,label,meshes:[id],resolvedObjectIds:[id.length],geometryAvailable:true,geometryComplete:true,...extra});
 const frame=(id,slots,initialSelection={})=>({id,tpl:'template_'+id,available:true,slots,initialSelection});
@@ -47,4 +47,32 @@ test('the user-curated hidden Carcharodons chest is removed by its exact visible
  const source={classes:[frame('A',[{id:'CHEST',options:[part('astartes:chest_custom_carcharodons:2f3e8b2e','Chest custom carcharodons'),part('chest-standard','Chest common')]}],{CHEST:'chest-standard'})]};
  const result=augmentCustomizationRegistry(source);assert.deepEqual(result.classes[0].slots[0].options.map(o=>o.id),['chest-standard']);
  assert.equal(excludedPartSelection(source,'A','CHEST','astartes:chest_custom_carcharodons:2f3e8b2e').name,'Chest custom carcharodons');
+});
+
+test('retired beard and hair selections become empty while similarly named armour stays usable', () => {
+ const choices = ['Accessory_beard', 'Accessory_hair', 'Accessory hairs', 'Head acheran no beard', 'Right pauldron Chairon', 'Hood'];
+ const options = choices.map(label => part(label, label));
+ const empty = {id:'empty', label:'No accessory', resolutionStatus:'empty', meshes:[], resolvedObjectIds:[]};
+ const input = {classes:[frame('A', [{id:'VANITY', options:[...options, empty]}], {VANITY:'Hood'})]};
+ const [outfit] = augmentCustomizationRegistry(input).classes;
+ assert.deepEqual(outfit.slots[0].options.map(o => o.id), [...choices.slice(3), 'empty']);
+ for (const old of choices.slice(0,3)) {
+  const selection = {VANITY:old, CHEST:'intact'};
+  clearRetiredGrooming(selection, outfit);
+  assert.deepEqual(selection, {VANITY:'empty', CHEST:'intact'});
+ }
+ assert.equal(outfit.initialSelection.VANITY,'Hood');
+ const unrelated = {VANITY:'unknown-hair'};
+ clearRetiredGrooming(unrelated, outfit);
+ assert.equal(unrelated.VANITY,'unknown-hair');
+});
+
+test('standalone facial hair uses its source mesh, while plumes and full heads remain selectable', () => {
+ const moustache = {label:'Accessory acheran mustach', resolvedMeshes:['acheran_head_01_moustache']};
+ assert.equal(partNameExclusion(moustache)?.retiredGrooming, true);
+ for (const part of [
+  {label:'Head with moustache', resolvedMeshes:['face','acheran_head_01_moustache']},
+  {label:'Accessory soldier mohawk', resolvedMeshes:['hair_2_REND','soldier_helmet_02']},
+  {label:'Accessory champion white scars topknot', resolvedMeshes:['Plumage_01_REND','helmet_champion_raider_01_topknot']},
+ ]) assert.equal(partNameExclusion(part), null);
 });

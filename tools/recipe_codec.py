@@ -53,7 +53,7 @@ def _color(value, path):
 
 def _soldier(value, index):
     path = f"soldiers[{index}]"
-    v = _object(value, ("id", "role", "classId", "selection", "paint"), ("motion", "appearance"), path)
+    v = _object(value, ("id", "role", "classId", "selection", "paint"), ("motion", "appearance", "shieldMount"), path)
     if type(v["selection"]) is not dict:
         _fail("INVALID_SCHEMA", f"{path}.selection must be an object")
     selection = {}
@@ -69,12 +69,22 @@ def _soldier(value, index):
         "selection": selection,
         "paint": {k: _color(p[k], f"{path}.paint.{k}") for k in ("armor", "metal", "lenses")},
     }
+    if "shieldMount" in v:
+        if v["shieldMount"] not in ("arm", "backpack"):
+            _fail("INVALID_SCHEMA", f"{path}.shieldMount must be arm or backpack")
+        result["shieldMount"] = v["shieldMount"]
     if "motion" in v:
-        m = _object(v["motion"], ("gait", "stance", "speedPct", "inPlace"), (), f"{path}.motion")
-        if (m["gait"] not in ("walk", "run") or m["stance"] not in ("unarmed", "armed")
+        m = _object(v["motion"], ("gait", "stance", "speedPct", "inPlace"), ("meleeWeapon", "firearm"), f"{path}.motion")
+        if (m["gait"] not in ("walk", "run") or m["stance"] not in ("unarmed", "armed", "melee")
+                or (m["stance"] == "melee") != ("meleeWeapon" in m)
+                or ("firearm" in m and m["stance"] != "armed")
                 or type(m["speedPct"]) is not int or not 50 <= m["speedPct"] <= 200 or m["inPlace"] is not True):
             _fail("INVALID_SCHEMA", f"{path}.motion is invalid")
         result["motion"] = {"gait": m["gait"], "stance": m["stance"], "speedPct": m["speedPct"], "inPlace": True}
+        if "firearm" in m:
+            result["motion"]["firearm"] = _id(m["firearm"], f"{path}.motion.firearm")
+        if m["stance"] == "melee":
+            result["motion"]["meleeWeapon"] = _id(m["meleeWeapon"], f"{path}.motion.meleeWeapon")
     if "appearance" in v:
         result["appearance"] = normalize_appearance(v["appearance"])
     return result
@@ -235,7 +245,7 @@ def classify_material_role(material_name="", mesh_name=""):
         ("leather", r"bag|belt|leather"),
         ("lenses", r"lenses|optic"),
         ("glass", r"glass"),
-        ("metal", r"preview_steel|forge_left_bionic|ch_cato_hand_lod|ch_tech_marine_mecharm|soldier_arm_r_02|soldier_hand_l_01"),
+        ("metal", r"preview_steel|forge_left_bionic|ch_cato_hand_lod|ch_tech_marine_mecharm|(?<!ch_)soldier_(?:arm_r_02|hand_l_01)"),
         ("skin", r"head_|skin|eye_"),
     )
     for role, pattern in rules:

@@ -8,3 +8,9 @@ test('native servo startup pose keeps helper and variant tube channels out of a 
  const channels=names.map(name=>({name,positions:[[1,2,3]]})),before=structuredClone(channels),got=filterServoMotionChannels(channels,true);
  assert.deepEqual(got.map(c=>c.name),['HEAD','HANDR','FOOT1L']);assert.deepEqual(channels,before);assert.equal(got[0],channels[0]);
 });
+
+test('a carried firearm preserves its sockets while the folded servo arm keeps its own pose',()=>{
+ const channels=['HANDR','Gun_pose','GUN_ANIM','gun_02_jnt','tube_04_jnt'].map(name=>({name}));
+ assert.deepEqual(filterServoMotionChannels(channels,true,true).map(c=>c.name),['HANDR','Gun_pose','GUN_ANIM']);
+ assert.deepEqual(filterServoMotionChannels(channels,true).map(c=>c.name),['HANDR']);
+});

@@ -5,12 +5,9 @@ import {encodeRecipe,decodeRecipe} from '../shared/recipe-codec.mjs';
 
 // Exercise the actual event handlers without a browser/WebGL dependency.
 // Only the absolute browser import needs a file URL for Node.
-const codecURL=new URL('../shared/recipe-codec.mjs',import.meta.url).href;
-const policyURL=new URL('../shared/motion-policy.mjs',import.meta.url).href;
 const motionBindings=JSON.parse(fs.readFileSync(new URL('../shared/motion-bindings.json',import.meta.url),'utf8'));
 const source=fs.readFileSync(new URL('../app/web/forge-tools.js',import.meta.url),'utf8')
- .replace("from '/shared/recipe-codec.mjs'",`from '${codecURL}'`)
- .replace("from '/shared/motion-policy.mjs'",`from '${policyURL}'`);
+ .replace(/from '(\/shared\/[^']+)'/g, (_, file) => "from '" + new URL('..' + file, import.meta.url).href + "'");
 const {attachForgeTools}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
 const paint={armor:'#171b22',metal:'#b3bdc9',lenses:'#ee291c'};
 const tacticalMotion={gait:'run',stance:'unarmed',speedPct:125,inPlace:true};
@@ -50,6 +47,18 @@ test('sharing a selected Raider includes the active supported game preview motio
  assert.equal(decoded.soldiers[0].selection.HELMET,'helmet_1_common_01');
 });
 
+test('arm and backpack shield mounting survives transfer and import',async()=>{
+ const f=fixture();
+ for(const position of ['arm','backpack']){
+  f.soldiers[0].shieldMount=position;
+  await f.element('code-soldier').onclick();
+  const code=f.element('recipe-code').value;
+  assert.equal((await decodeRecipe(code)).soldiers[0].shieldMount,position);
+  await f.element('import-code').onclick();
+  assert.equal(f.imports.at(-1).soldiers[0].shieldMount,position);
+ }
+});
+
 test('unavailable geometry in a valid share code is rejected before roster import',async()=>{
  const f=fixture();
  f.classes[1].slots[0].options.push({id:'known_but_unresolved',meshes:['missing_mesh'],resolvedObjectIds:[]});
@@ -58,6 +67,35 @@ test('unavailable geometry in a valid share code is rejected before roster impor
  await f.element('import-code').onclick();
  assert.equal(f.imports.length,0);
  assert.match(f.element('recipe-message').textContent,/unavailable/);
+});
+
+test('an old mixed build restores its faction outfit and makes its corrected transfer code exportable',async()=>{
+ const f=fixture(),frame=f.classes[0],marine=f.soldiers[0];
+ frame.faction='loyalist';
+ frame.slots[0].retiredFactionIds=['helmet_ch_renegade'];
+ const recipe={schema:'iron-hands-forge',version:1,kind:'soldier',catalog:{game:'SM2',build:'fixture'},
+  soldiers:[{...marine,selection:{HELMET:'helmet_ch_renegade'}}]};
+ f.element('recipe-code').value=await encodeRecipe(recipe);
+ await f.element('import-code').onclick();
+ assert.equal(f.imports.length,1);
+ const decoded=await decodeRecipe(f.element('recipe-code').value);
+ assert.equal(decoded.soldiers[0].selection.HELMET,frame.initialSelection.HELMET);
+ assert.equal(decoded.soldiers[0].classId,frame.id);
+ assert.match(f.element('recipe-message').textContent,/reset for this frame/);
+});
+
+test('a Chaos marine keeps its class and native helmet when transferred',async()=>{
+ const f=fixture(),frame=f.classes[0],marine=f.soldiers[0];
+ frame.id='CHAOS_PVE_PVP_SOLDIER';frame.faction='chaos';marine.classId=frame.id;
+ frame.slots[0].options.push({id:'renegade_helm',meshes:['skull'],resolvedObjectIds:[734]});
+ frame.initialSelection.HELMET='renegade_helm';
+ await f.element('code-soldier').onclick();
+ const decoded=await decodeRecipe(f.element('recipe-code').value);
+ assert.equal(decoded.soldiers[0].selection.HELMET,'renegade_helm');
+ assert.deepEqual(decoded.soldiers[0].motion,{gait:'run',stance:'unarmed',speedPct:125,inPlace:true});
+ await f.element('import-code').onclick();
+ assert.equal(f.imports[0].soldiers[0].classId,'CHAOS_PVE_PVP_SOLDIER');
+ assert.deepEqual(f.imports[0].soldiers[0].motion,decoded.soldiers[0].motion);
 });
 
 test('missing verified class model is rejected before roster import',async()=>{

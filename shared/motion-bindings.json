@@ -250,5 +250,159 @@
       "policy": "native-body-clips-on-source-backed-astartes-frame"
     }
   },
-  "profileAliasScope": "Only prepared Astartes body frames may expose these class IDs. They use the actual mod constructor skeleton; the four native body clip files and times are unchanged. This is an appearance preview, not the native game class/facial controller."
+  "profileAliasScope": "Only prepared Astartes body frames may expose these class IDs. They use the actual mod constructor skeleton; the four native body clip files and times are unchanged. This is an appearance preview, not the native game class/facial controller.",
+  "chaosClasses": {
+    "CHAOS_PVE_PVP_SOLDIER": {
+      "asset": "cc_ch_constructor_soldier",
+      "baseClassId": "PVE_PVP_SOLDIER",
+      "status": "validated",
+      "bindingPolicy": "native-chaos-compatible-skeleton"
+    },
+    "CHAOS_PVE_PVP_SNIPER": {
+      "asset": "cc_ch_constructor_sniper",
+      "baseClassId": "PVE_PVP_SNIPER",
+      "status": "validated",
+      "bindingPolicy": "native-chaos-compatible-skeleton",
+      "inheritedOnlyChannels": [
+        "nozzle_L_jiggle"
+      ]
+    },
+    "CHAOS_PVE_PVP_SUPPORT": {
+      "asset": "cc_ch_constructor_support",
+      "baseClassId": "PVE_PVP_SUPPORT",
+      "status": "validated",
+      "bindingPolicy": "native-chaos-compatible-skeleton"
+    },
+    "CHAOS_PVE_PVP_RAIDER": {
+      "asset": "cc_ch_constructor_raider",
+      "baseClassId": "PVE_PVP_RAIDER",
+      "status": "validated",
+      "bindingPolicy": "native-chaos-compatible-skeleton"
+    },
+    "CHAOS_PVE_PVP_TANK": {
+      "asset": "cc_ch_constructor_tank",
+      "baseClassId": "PVE_PVP_TANK",
+      "status": "validated",
+      "bindingPolicy": "native-chaos-compatible-skeleton"
+    },
+    "CHAOS_PVE_PVP_BERSERK": {
+      "asset": "cc_ch_constructor_berserk",
+      "baseClassId": "PVE_PVP_BERSERK",
+      "status": "validated",
+      "bindingPolicy": "native-chaos-compatible-skeleton"
+    },
+    "CHAOS_PVE_PVP_ENGINEER": {
+      "asset": "cc_ch_constructor_engineer",
+      "baseClassId": "PVE_PVP_ENGINEER",
+      "status": "validated",
+      "bindingPolicy": "native-chaos-compatible-skeleton"
+    }
+  },
+  "meleeCarry": {
+    "families": [
+      "combat_knife",
+      "chainsword",
+      "power_sword",
+      "power_axe",
+      "power_fist",
+      "thunder_hammer",
+      "thunder_hammer_one_handed",
+      "power_halberd"
+    ],
+    "clips": {
+      "walk": {
+        "gait": "walk",
+        "stance": "melee",
+        "sourceEntry": "animation/primaris/tacticus/loco/walk/no_aim/tacticus_wpn0_walk_fwd_intercessor.sani",
+        "output": "SM2-melee/decoded/walk.animation.json"
+      },
+      "run": {
+        "gait": "run",
+        "stance": "melee",
+        "sourceEntry": "animation/primaris/tacticus/loco/run/tacticus_run_melee_intercessor.sani",
+        "output": "SM2-melee/decoded/run.animation.json"
+      }
+    },
+    "revision": "native-melee-carry-2",
+    "clearanceFit": {
+      "id": "chaos-engineer-omnissian-axe",
+      "classId": "CHAOS_PVE_PVP_ENGINEER",
+      "family": "power_halberd",
+      "gaits": {
+        "walk": {
+          "pitchDegrees": 10,
+          "yawDegrees": 2
+        },
+        "run": {
+          "pitchDegrees": -2,
+          "yawDegrees": -2
+        }
+      }
+    }
+  },
+  "firearmCarry": {
+    "revision": "native-firearm-gun-pose-v1",
+    "ids": [
+      "chaos-arifle_auto_bolt_rifle",
+      "chaos-arifle_bolt_rifle",
+      "chaos-arifle_heavy_bolt_rifle",
+      "chaos-brifle_bolt_sniper_rifle",
+      "chaos-brifle_instigator_bolt_carbine",
+      "chaos-brifle_marksman_bolt_carbine",
+      "chaos-brifle_stalker_bolt_rifle",
+      "chaos-hgun_bolt_carbine",
+      "chaos-hgun_bolt_pistol",
+      "chaos-hgun_heavy_bolt_pistol",
+      "chaos-hgun_inferno_pistol",
+      "chaos-hgun_plasma_pistol",
+      "chaos-hgun_volkite_pistol",
+      "chaos-hwpn_las_fusil",
+      "chaos-hwpn_support_heavy_bolter",
+      "chaos-hwpn_support_heavy_meltagun",
+      "chaos-hwpn_support_plasma_incinerator",
+      "chaos-pwpn_plasma_exterminator",
+      "chaos-shotgun_meltagun",
+      "chaos-smg_bolt_carbine",
+      "chaos-smg_occulus_bolt_carbine",
+      "loyalist-arifle_auto_bolt_rifle",
+      "loyalist-arifle_bolt_rifle",
+      "loyalist-arifle_bolt_rifle_tac_reserve",
+      "loyalist-arifle_death_watch_bolt_rifle",
+      "loyalist-arifle_heavy_bolt_rifle",
+      "loyalist-brifle_bolt_sniper_rifle",
+      "loyalist-brifle_instigator_bolt_carbine",
+      "loyalist-brifle_marksman_bolt_carbine",
+      "loyalist-brifle_stalker_bolt_rifle",
+      "loyalist-hgun_assault_bolter",
+      "loyalist-hgun_bolt_carbine",
+      "loyalist-hgun_bolt_pistol",
+      "loyalist-hgun_death_watch_bolt_pistol",
+      "loyalist-hgun_heavy_bolt_pistol",
+      "loyalist-hgun_inferno_pistol",
+      "loyalist-hgun_plasma_pistol",
+      "loyalist-hgun_volkite_pistol",
+      "loyalist-hwpn_las_fusil",
+      "loyalist-hwpn_pyrecannon",
+      "loyalist-hwpn_pyroblaster",
+      "loyalist-hwpn_support_heavy_bolter",
+      "loyalist-hwpn_support_heavy_meltagun",
+      "loyalist-hwpn_support_plasma_incinerator",
+      "loyalist-pwpn_plasma_exterminator",
+      "loyalist-shotgun_meltagun",
+      "loyalist-smg_bolt_carbine",
+      "loyalist-smg_occulus_bolt_carbine"
+    ],
+    "clips": {
+      "walk": {
+        "gait": "walk",
+        "stance": "armed",
+        "output": "SM2-firearms/decoded/walk.animation.json"
+      },
+      "run": {
+        "gait": "run",
+        "stance": "armed",
+        "output": "SM2-firearms/decoded/run.animation.json"
+      }
+    }
+  }
 }

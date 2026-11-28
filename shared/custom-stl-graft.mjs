@@ -1,3 +1,4 @@
+import {copyAsset} from './glb-asset-copy.mjs';
 import {Matrix4,Vector3,Quaternion} from '../app/web/vendor/three.module.js';
 
 const fail=message=>{throw Error('Custom STL: '+message)};
@@ -12,62 +13,6 @@ function worldMatrices(doc){
   cache.set(i,local);return local;
  };
 }
-function copyAsset(target,source,addView){
- const {json:doc,bin}=source;
- function remap(key,callback){
-  const seen=new Map();return i=>{
-   if(seen.has(i))return seen.get(i);
-   const input=doc[key]?.[i];if(!input)fail('missing '+key+' entry '+i);
-   const value=callback(structuredClone(input));
-   const list=target[key]??=[],index=list.length;list.push(value);seen.set(i,index);return index;
-  };
- }
- const viewMap=new Map();
- function view(i){
-  if(viewMap.has(i))return viewMap.get(i);
-  const v=doc.bufferViews?.[i],start=v?.byteOffset??0;
-  if(!v||v.buffer!==0||v.extensions||start+v.byteLength>bin.length)fail('invalid or unsupported buffer view');
-  const index=addView(bin.subarray(start,start+v.byteLength),v.target);
-  if(v.byteStride!==undefined)target.bufferViews[index].byteStride=v.byteStride;
-  viewMap.set(i,index);return index;
- }
- const accessor=remap('accessors',a=>{
-  if(a.bufferView!==undefined)a.bufferView=view(a.bufferView);
-  if(a.sparse){a.sparse.indices.bufferView=view(a.sparse.indices.bufferView);a.sparse.values.bufferView=view(a.sparse.values.bufferView)}
-  return a;
- });
- const image=remap('images',im=>{if(im.uri||im.bufferView===undefined)fail('images must be embedded');im.bufferView=view(im.bufferView);return im});
- const sampler=remap('samplers',s=>s);
- const texture=remap('textures',t=>{
-  if(t.source!==undefined)t.source=image(t.source);
-  if(t.sampler!==undefined)t.sampler=sampler(t.sampler);
-  for(const ext of Object.values(t.extensions||{}))if(ext.source!==undefined)ext.source=image(ext.source);
-  return t;
- });
- function patchTextures(value){
-  for(const [k,entry] of Object.entries(value)){
-   if(!entry||typeof entry!=='object')continue;
-   if(/Texture$/i.test(k)&&Number.isInteger(entry.index))entry.index=texture(entry.index);
-   else patchTextures(entry);
-  }
- }
- const material=remap('materials',m=>{
-  patchTextures(m);m.extras={...m.extras,forgeCustomSTL:true,forgeCustomSTLArmour:m.name==='M_Custom_STL_Armour'};return m;
- });
- const mesh=remap('meshes',m=>{
-  for(const p of m.primitives){
-   if(p.extensions)fail('unsupported primitive extension');
-   if(p.indices!==undefined)p.indices=accessor(p.indices);
-   if(p.material!==undefined)p.material=material(p.material);
-   p.attributes=Object.fromEntries(Object.entries(p.attributes).map(([k,v])=>[k,accessor(v)]));
-   if(p.targets)p.targets=p.targets.map(t=>Object.fromEntries(Object.entries(t).map(([k,v])=>[k,accessor(v)])));
-  }
-  m.extras={...m.extras,forgeSlot:'HELMET',forgeCustomSTL:true};return m;
- });
- for(const key of ['extensionsUsed','extensionsRequired'])if(doc[key]?.length)target[key]=[...new Set([...(target[key]||[]),...doc[key]])];
- return {accessor,mesh};
-}
-
 export function nativeHelmetCollar(record,model){
  const terminator=model.frame==='AstartesTerminator';
  return record.objectId===(terminator?4049:4196)&&record.name===(terminator?'terminator_helmet_01':'soldier_helmet_01')&&record.material===(terminator?'default_ch_titus_undersuit_02':'default_ch_undersuit_v2');
@@ -89,7 +34,7 @@ export function graftCustomStlHelmet(target,model,headAsset,connector,addView){
  }
  const head=joint('HEAD',new Matrix4().set(...model.headBindWorldGLTF.flat()));
  function append(source,neck){
-  const {json:doc}=source, copier=copyAsset(target,source,addView), donorWorld=worldMatrices(doc);
+  const {json:doc}=source, copier=copyAsset(target,source,addView,{materialExtras:m=>({forgeCustomSTL:true,forgeCustomSTLArmour:m.name==='M_Custom_STL_Armour'}),meshExtras:{forgeSlot:'HELMET',forgeCustomSTL:true}}), donorWorld=worldMatrices(doc);
   const roots=doc.scenes[doc.scene??0].nodes;
   const nodes=doc.nodes.flatMap((n,i)=>n.mesh===undefined?[]:[[i,n]]);
   if(!nodes.length)fail('empty mesh ('+model.id+')');

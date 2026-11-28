@@ -210,11 +210,11 @@ def make_option(region, initial, default, index):
     return option
 
 
-def build_registry(source_data, actor_bindings, build='unknown'):
-    loyalist = source_data[MAIN]['appearancesByTeams']['LOYALIST']
-    appearances = loyalist['customizationPresets']
+def build_registry(source_data, actor_bindings, build='unknown', team='LOYALIST'):
+    team_data = source_data[MAIN]['appearancesByTeams'][team]
+    appearances = team_data['customizationPresets']
     all_appearances = [k for k,v in appearances.items() if isinstance(v,dict)]
-    shared_slots = loyalist.get('sharedOutfitParts',{}).get('outfitParts',{})
+    shared_slots = team_data.get('sharedOutfitParts',{}).get('outfitParts',{})
     defaults = source_data[GEOM]
     shared_defaults = merge_defaults(defaults,source_data[SHARED])
     ui_classes, raw_classes = [], []
@@ -222,7 +222,7 @@ def build_registry(source_data, actor_bindings, build='unknown'):
         cid = 'PVE_PVP_'+short
         if cid not in appearances:continue
         appearance = appearances[cid]
-        binding = next((b for b in actor_bindings if b.get('team') == 'LOYALIST' and b.get('masteryType') in appearance.get('masteryTypes',[]) and b.get('template')),None)
+        binding = next((b for b in actor_bindings if b.get('team') == team and b.get('masteryType') in appearance.get('masteryTypes',[]) and b.get('template')),None)
         tpl = binding['template'] if binding else None
         initial_preset = 'PREDEFINED_PRESET_1'
         presets = appearance.get('armorPresets',{})
@@ -238,7 +238,7 @@ def build_registry(source_data, actor_bindings, build='unknown'):
                 if not isinstance(definition,dict):continue
                 effective = merge_defaults(defaults,definition)
                 slots[sid]['regions'].append({'regionId':uid,'shared':False,'applicableAppearanceUids':[cid],
-                    'sourcePath':f'appearancesByTeams.LOYALIST.customizationPresets.{cid}.bodySections.{sid}.regions.{uid}',
+                    'sourcePath':f'appearancesByTeams.{team}.customizationPresets.{cid}.bodySections.{sid}.regions.{uid}',
                     'definition':copy.deepcopy(definition),'effectiveDefinition':effective})
         for sid,section in shared_slots.items():
             if not isinstance(section,dict):continue
@@ -250,15 +250,15 @@ def build_registry(source_data, actor_bindings, build='unknown'):
                 if sid not in slots:slots[sid] = {'id':sid,'sectionDefinition':{},'regions':[]}
                 if any(r['regionId'] == uid for r in slots[sid]['regions']):raise ValueError(f'Duplicate region id {cid}/{sid}/{uid}')
                 slots[sid]['regions'].append({'regionId':uid,'shared':True,'applicableAppearanceUids':allowed,
-                    'sourcePath':f'appearancesByTeams.LOYALIST.sharedOutfitParts.outfitParts.{sid}.regions.{uid}',
+                    'sourcePath':f'appearancesByTeams.{team}.sharedOutfitParts.outfitParts.{sid}.regions.{uid}',
                     'definition':copy.deepcopy(definition),'effectiveDefinition':effective})
-        raw = {'team':'LOYALIST','id':cid,'masteryTypes':copy.deepcopy(appearance.get('masteryTypes',[])),
+        raw = {'team':team,'id':cid,'masteryTypes':copy.deepcopy(appearance.get('masteryTypes',[])),
             'tpl':tpl,'constructorBinding':copy.deepcopy(binding),'defaultArmorPreset':default_preset,
             'initialArmorPreset':initial_preset,'initialSelection':initial,'armorPresets':copy.deepcopy(presets),'slots':list(slots.values())}
         raw_classes.append(raw)
         has_body = any(isinstance(v,dict) and v.get('regions') for v in sections.values())
         available = bool(tpl and has_body)
-        ui = {'id':cid,'label':CLASS_LABELS[short],'tpl':tpl,'compatibilityKey':tpl or cid,'sourceTeam':'LOYALIST',
+        ui = {'id':cid,'label':CLASS_LABELS[short],'tpl':tpl,'compatibilityKey':tpl or cid,'sourceTeam':team,
             'masteryTypes':raw['masteryTypes'],'constructorSource':binding['path'] if binding else None,
             'available':available,'status':'registered_regions' if available else 'no_body_sections_in_retail_library' if not has_body else 'constructor_binding_missing',
             'baseMeshes':[],'baseMeshStatus':'core_body_in_chest_regions' if available else 'inventory_pending',

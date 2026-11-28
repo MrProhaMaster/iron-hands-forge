@@ -109,7 +109,7 @@ export function classifyMaterialRole(materialName='',meshName=''){
   if(/bag|belt|leather/.test(lower))return 'leather';
   if(/lenses|optic/.test(lower))return 'lenses';
   if(/glass/.test(lower))return 'glass';
-  if(/preview_steel|forge_left_bionic|ch_cato_hand_lod|ch_tech_marine_mecharm|soldier_arm_r_02|soldier_hand_l_01/.test(lower))return 'metal';
+  if(/preview_steel|forge_left_bionic|ch_cato_hand_lod|ch_tech_marine_mecharm|(?<!ch_)soldier_(?:arm_r_02|hand_l_01)/.test(lower))return 'metal';
   if(/head_|skin|eye_/.test(lower)&&!/helmet/.test(lower))return 'skin';
   const material=String(materialName||'').toLowerCase(),mesh=String(meshName||'').toLowerCase();
   const trim=/(?:^|[^a-z])(?:trim|ornament|decoration|decor|silver|gold|bronze)(?:[^a-z]|$)/;

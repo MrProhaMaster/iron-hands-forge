@@ -8,7 +8,15 @@ cd IronHandsForge-VERSION-linux-x64
 ./IronHandsForge
 ```
 
-The archive includes a native Linux x64 Node.js runtime, Three.js, and the complete seven-native-class armour library plus Terminator, Chaplain and Apothecary templates. No Wine, .NET, system Node.js, Python, installed game, or additional resource download is needed to customise armour, use the shared motion previews, exchange IHF1 codes, or prepare GLB files. A desktop browser is required. The application listens on `127.0.0.1`; it does not expose the server on the network. This package targets standard glibc-based x86-64 desktop Linux, rather than Alpine/musl or ARM.
+If the download is split, put all numbered parts in one folder. Verify the part checksums, join the parts in numeric order, then verify and extract the complete archive. For 0.6.0 on Linux:
+
+```sh
+sha256sum -c IronHandsForge-0.6.0-linux-x64.tar.gz.parts.sha256
+cat IronHandsForge-0.6.0-linux-x64.tar.gz.[0-9][0-9][0-9] > IronHandsForge-0.6.0-linux-x64.tar.gz
+sha256sum -c IronHandsForge-0.6.0-linux-x64.tar.gz.sha256
+```
+
+The archive includes a native Linux x64 Node.js runtime, Three.js, seven native frames for each faction, the Terminator, Chaplain and Apothecary templates, and 64 faction-specific weapons. No Wine, .NET, system Node.js, Python, installed game, or additional resource download is needed to customise armour, use the shared motion previews, exchange IHF1 codes, or prepare GLB files. A desktop browser is required. The application listens on `127.0.0.1`; it does not expose the server on the network. This package targets standard glibc-based x86-64 desktop Linux, rather than Alpine/musl or ARM.
 
 The v0.5.0 application and shared packaging pipeline support **Left gauntlet → Bionic left arm** for all seven classes. The choice is saved in IHF1/JSON recipes and retained in GLB and Blender transfers. A new Linux archive requires its own native Linux build and release checks; a successful Windows package does not establish Linux launch validation. See [left bionic arms](left-bionics.md) for the shared workflow.
 

@@ -2,9 +2,17 @@ import {hasPartGeometry} from './part-geometry.mjs';
 /** Local, selected-geometry-only preview service. Uses the exact export builder. */
 import fs from 'node:fs';import path from 'node:path';import crypto from 'node:crypto';
 import {normalizeRecipe} from './recipe-codec.mjs';
+import {equipmentForMotion,resolveEquippedWeapon} from './weapon-library.mjs';
+import {resolveMotionBinding} from './motion-policy.mjs';
 import {buildRecipe} from '../tools/build_from_recipe.mjs';
 const read=p=>JSON.parse(fs.readFileSync(p,'utf8'));
 const safeId=v=>typeof v==='string'&&v.length<=160&&!['__proto__','constructor','prototype'].includes(v);
+// Weapon previews also depend on the painted triangle layout and its palette.
+const weaponMaterialHash=crypto.createHash('sha256');
+for(const file of ['weapon-appearance.mjs','weapon-surfaces.mjs','weapon-surface-regions.mjs','weapon-export.mjs']){
+ weaponMaterialHash.update(fs.readFileSync(new URL(file,import.meta.url)));
+}
+const weaponMaterialRevision=weaponMaterialHash.digest('hex');
 export function createStudioPreview({getCatalog,getDataRoot,stateRoot}){
  const cacheRoot=path.resolve(stateRoot,'previews');fs.mkdirSync(cacheRoot,{recursive:true});
  let running=false;const queue=[],pending=new Map();
@@ -29,11 +37,21 @@ export function createStudioPreview({getCatalog,getDataRoot,stateRoot}){
   }else{
    recipe=normalizeRecipe(data.recipe||data);
    if(recipe.soldiers.length!==1)throw Error('The studio previews one Space Marine at a time.');
-   recipe.soldiers[0]={...recipe.soldiers[0]};delete recipe.soldiers[0].motion;
+   const soldier=recipe.soldiers[0],motion=soldier.motion;
+   const kind=equipmentForMotion(motion);
+   if(kind){
+    const frame=registry.classes.find(c=>c.id===soldier.classId&&c.available);
+    resolveEquippedWeapon(catalog[kind.catalog]||[],frame,motion);
+    resolveMotionBinding(catalog.motionBindings,soldier.classId,motion.gait,motion.stance,motion[kind.field]);
+    // The studio plays the real-time clip. Only the equipped mesh affects this cached GLB.
+    soldier.motion={gait:'walk',stance:kind.stance,speedPct:100,inPlace:true,[kind.field]:motion[kind.field]};
+   }else delete soldier.motion;
   }
   const onlySlots=partOnly?[data.slotId]:undefined;
-  const fingerprint='forge-studio-0.5.1-custom-stl-r1|'+String(catalog.registryFingerprint||'')+'|'+String(catalog.cosmeticsRevision||'')+'|'+JSON.stringify((catalog.manifest?.assets||[]).map(a=>[a.asset,a.assetRevision]));
-  const key=crypto.createHash('sha256').update(JSON.stringify({recipe,onlySlots,dataRoot,fingerprint})).digest('hex').slice(0,32);
+  const fingerprint='forge-studio-assembly-gauntlet-r6|'+String(catalog.firearmRevision||'')+'|'+String(catalog.meleeRevision||'')+'|'+String(catalog.registryFingerprint||'')+'|'+String(catalog.cosmeticsRevision||'')+'|'+JSON.stringify((catalog.manifest?.assets||[]).map(a=>[a.asset,a.assetRevision]));
+  const cacheInput={recipe,onlySlots,dataRoot,fingerprint};
+  if(equipmentForMotion(recipe.soldiers[0].motion))cacheInput.weaponMaterials=weaponMaterialRevision;
+  const key=crypto.createHash('sha256').update(JSON.stringify(cacheInput)).digest('hex').slice(0,32);
   const out=path.join(cacheRoot,key),manifest=path.join(out,'build-manifest.json');
   function result(){
    const built=read(manifest),record=built.files?.[0];
@@ -44,7 +62,7 @@ export function createStudioPreview({getCatalog,getDataRoot,stateRoot}){
   if(pending.has(key))return pending.get(key);
   if(queue.length>=12)throw Object.assign(Error('The preview queue is busy. Try again in a moment.'),{status:429});
   const task=new Promise((resolve,reject)=>{
-   const work={resolve,reject,run:async()=>{fs.mkdirSync(out,{recursive:true});await buildRecipe(recipe,{dataRoot,out,...(onlySlots?{onlySlots}:{})});return result()}};
+   const work={resolve,reject,run:async()=>{fs.mkdirSync(out,{recursive:true});await buildRecipe(recipe,{dataRoot,out,omitAnimation:true,includeAssemblyGauntlet:!partOnly,...(onlySlots?{onlySlots}:{})});return result()}};
    if(partOnly)queue.push(work);else queue.unshift(work);
   });
   pending.set(key,task);void drain();

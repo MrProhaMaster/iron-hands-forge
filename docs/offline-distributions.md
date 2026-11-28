@@ -1,8 +1,8 @@
 # Offline distributions
 
-The release archive contains everything required to customise the seven supported armour classes, preview shared walk/run clips, exchange IHF1 codes, and prepare GLB files. Extract the complete archive and start the launcher. An installed game, SDK, Python, and Internet connection are not needed for those features.
+The release archive contains everything required to customise the 17 supported body frames, preview shared walk/run clips, exchange IHF1 codes, and prepare GLB files. Extract the complete archive and start the launcher. An installed game, SDK, Python, and Internet connection are not needed for those features.
 
-The included `data/` library contains the game catalogue, seven validated constructor models and their metadata, the paint catalogue, four shared movement clips, and seven additional left-bionic arm assets. Forge v0.4.0 offers **Left gauntlet → Bionic left arm** for all seven classes. The selected arm is retained in saved builds and GLB/Blender transfers. Materials remain preview colours; game PBR shaders and secondary physics are separate work.
+The included `data/` library contains the game catalogue, constructor models and metadata for both factions, the Astartes templates, paint and heraldry resources, equipment and movement libraries, and the left-bionic arm assets. Forge v0.4.0 offers **Left gauntlet → Bionic left arm** for all seven classes. The selected arm is retained in saved builds and GLB/Blender transfers. Materials remain preview colours; game PBR shaders and secondary physics are separate work.
 
 ## Resource selection
 
@@ -25,4 +25,4 @@ The Windows builder accepts `-DataRoot` and creates this library inside its outp
 
 ## Release checks
 
-Run the unit suites, then `src/launcher/distribution-qa.ps1 -DistributionDirectory PATH` without `-DataRoot`. This starts the packaged EXE from an unrelated working directory and requires the included data, all seven models, and all 28 class/motion/grip combinations. Release acceptance also checks the actual extracted ZIP, browser operation with non-loopback requests blocked, armour and colour changes, a GLB build, relocation, and recovery from an unavailable saved library.
+Run the unit suites, then `src/launcher/distribution-qa.ps1 -DistributionDirectory PATH` without `-DataRoot`. This starts the packaged EXE from an unrelated working directory and requires the included data, all 14 native constructor models, and all 68 body-frame, movement and grip combinations. Release acceptance also checks the actual extracted ZIP, browser operation with non-loopback requests blocked, armour and colour changes, a GLB build, relocation, and recovery from an unavailable saved library.

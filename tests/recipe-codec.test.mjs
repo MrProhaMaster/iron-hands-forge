@@ -28,6 +28,47 @@ test('JavaScript → Python and Python → JavaScript',async()=>{
   assert.deepEqual(py('decode',await encodeRecipe(r)).result,normalizeRecipe(r));
   const code=py('encode',r);assert.equal(code.ok,true);assert.deepEqual(await decodeRecipe(code.result),normalizeRecipe(r));
 });
+test('shield mounting round-trips through JavaScript and Python and is optional for older recipes',async()=>{
+  for(const mount of ['arm','backpack']){
+    const r=sample();r.soldiers[0].shieldMount=mount;
+    const js=await encodeRecipe(r);
+    assert.deepEqual(py('decode',js).result,r);
+    assert.deepEqual(await decodeRecipe(py('encode',r).result),r);
+  }
+  assert.equal(Object.hasOwn((await decodeRecipe(fixture.code)).soldiers[0],'shieldMount'),false);
+  for(const invalid of ['Arm','hand',null,0,{}]){
+    const r=sample();r.soldiers[0].shieldMount=invalid;
+    assert.throws(()=>normalizeRecipe(r),RecipeCodecError);
+    assert.equal(py('encode',r).ok,false);
+  }
+});
+test('Rifle grip optionally stores a faction weapon in both codecs',async()=>{
+  const r=sample(),m=r.soldiers[0].motion;
+  Object.assign(m,{stance:'armed',firearm:'loyalist-bolt_rifle'});
+  assert.deepEqual(py('decode',await encodeRecipe(r)).result,r);
+  assert.deepEqual(await decodeRecipe(py('encode',r).result),r);
+  for(const bad of [{stance:'unarmed'},{stance:'melee',meleeWeapon:'loyalist-chainsword'},{firearm:''},{firearm:null}]){
+    const x=structuredClone(r);Object.assign(x.soldiers[0].motion,bad);
+    assert.throws(()=>normalizeRecipe(x),RecipeCodecError);
+    assert.equal(py('encode',x).ok,false);
+  }
+  delete m.firearm;
+  assert.deepEqual(await decodeRecipe(py('encode',r).result),r);
+});
+
+test('melee grip and weapon travel together in both recipe codecs',async()=>{
+  const r=sample(),m=r.soldiers[0].motion;
+  Object.assign(m,{stance:'melee',meleeWeapon:'chaos-chainsword'});
+  assert.deepEqual(py('decode',await encodeRecipe(r)).result,r);
+  assert.deepEqual(await decodeRecipe(py('encode',r).result),r);
+  for(const [stance,weapon] of [['melee',undefined],['melee',''],['armed','chaos-chainsword'],['unarmed','chaos-chainsword']]){
+    m.stance=stance;
+    if(weapon===undefined)delete m.meleeWeapon;else m.meleeWeapon=weapon;
+    assert.throws(()=>normalizeRecipe(r),RecipeCodecError);
+    assert.equal(py('encode',r).ok,false);
+  }
+});
+
 test('canonical UTF8 agrees for numeric and astral/BMP keys',async()=>{
   const r=sample();r.catalog.build='Медуза😀';r.soldiers[0].selection={'2':'два','10':'десять','😀':'astral','\ue000':'BMP'};
   const js=await encodeRecipe(r),python=py('encode',r);assert.equal(python.ok,true);

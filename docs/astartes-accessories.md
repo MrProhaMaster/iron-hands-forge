@@ -10,7 +10,7 @@ The armour menu follows the Astartes Full 15.2 UI itself, rather than pooling mo
 
 Chaplain and Apothecary appear in Body Frame. Selecting either template applies its source starting outfit. Loading a saved recipe preserves the saved customisation instead. The templates use the actual modded soldier constructor and its skeleton, rather than renaming a native Tactical frame. Their preview palettes are authored defaults: the source outfit presets do not specify paint colours.
 
-The same selected geometry is used by thumbnails, the main preview and GLB export. Source choices with different geometry receive separate scoped IDs; their original IDs and source records remain in the prepared catalogue. Native IDs and old IHF1 recipes stay valid.
+The part list shows prepared PNGs of the source geometry. The main preview and GLB export assemble the selected parts on the chosen body frame. Source choices with different geometry receive separate scoped IDs; their original IDs and source records remain in the prepared catalogue. Native IDs and old IHF1 recipes stay valid.
 
 ## Resource provenance and completeness
 

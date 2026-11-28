@@ -119,7 +119,7 @@ async function runBrowser(base, env, bionic = false) {
   const result = await waitExit(record, 25 * 60 * 1000);
   assert.equal(result.code, 0, label + ' acceptance failed: ' + record.stderr);
   const resultReport = json(path.join(browserOut, 'report.json'));
-  assert.equal(resultReport.passed, true); assert.equal(resultReport.classes.length, bionic ? 7 : 10);
+  assert.equal(resultReport.passed, true); assert.equal(resultReport.classes.length, bionic ? 7 : 17);
   if (bionic) {
     assert.deepEqual(resultReport.browserErrors, []); assert.deepEqual(resultReport.httpFailures, []);
     report.leftBionics = {passed: true, report: path.join(browserOut, 'report.json'), classes: resultReport.classes.length};
@@ -180,7 +180,7 @@ try {
 
   const catalog = await fetch(new URL('/api/catalog', ready.url)).then(response => response.json());
   const available = catalog.armor.classes.filter(item => item.available && catalog.manifest.assets.some(asset => asset.asset === item.tpl));
-  assert.equal(available.length, 10); assert.equal(available.filter(item=>!item.forgeBodyFrame).length, 7); assert.equal(catalog.configured, true);
+  assert.equal(available.length, 17); assert.equal(available.filter(item=>item.faction==='chaos').length, 7); assert.equal(available.filter(item=>!item.forgeBodyFrame && item.faction!=='chaos').length, 7); assert.equal(catalog.configured, true);
   const astartesCatalog=json(path.join(directory,'data/assets/customization/astartes-v1/catalog.json'));
   const paints = await fetch(new URL('/api/paints', ready.url)).then(response => response.json());
   assert.ok(paints.colors.length > 0);
@@ -204,8 +204,8 @@ try {
       report.motions.push({classId: item.id, gait, style, frames: motion.frameCount, channels: motion.channels.length});
     }
   }
-  assert.equal(report.motions.length, 40);
-  report.tests.push({name: 'ten-source-backed-models-paint-library-and-40-motion-bindings-served-locally', passed: true});
+  assert.equal(report.motions.length, 68);
+  report.tests.push({name: 'seventeen-source-backed-models-paint-library-and-68-motion-bindings-served-locally', passed: true});
   await stop(owner);
   report.tests.push({name: 'sigterm-stops-only-the-owned-http-server', passed: true});
 
@@ -223,7 +223,7 @@ try {
   report.tests.push({name: 'archive-relocation-spaces-unicode-and-stale-library-fallback', passed: true});
   if (options.browser) {
     await runBrowser(relocatedReady.url, env);
-    report.tests.push({name: 'offline-chromium-ten-classes-game-style-slots-company-heraldry-and-glb-export', passed: true});
+    report.tests.push({name: 'offline-chromium-both-factions-game-style-slots-company-heraldry-and-glb-export', passed: true});
     await runBrowser(relocatedReady.url, env, true);
     report.tests.push({name: 'seven-left-bionic-arms-native-compatibility-motion-save-share-and-glb-export', passed: true});
   }
