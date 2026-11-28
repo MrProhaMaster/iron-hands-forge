@@ -51,7 +51,7 @@ function healthMatches(health, expected) {
 }
 
 // Only the child we started gets a long probe for first-time resource verification.
-const OWNED_STARTUP_MS = 180_000;
+const OWNED_STARTUP_MS = 600_000;
 function getHealth(port, timeout = 850, signal) {
   return new Promise(resolve => {
     let done = false;

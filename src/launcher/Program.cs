@@ -13,7 +13,7 @@ internal static class Program
 {
     private const string AppId = "iron-hands-forge";
     // A first launch reads several GB from the local library before reporting readiness.
-    private static readonly TimeSpan OwnedStartupTimeout = TimeSpan.FromMinutes(3);
+    private static readonly TimeSpan OwnedStartupTimeout = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan StartupLockTimeout = OwnedStartupTimeout + TimeSpan.FromSeconds(30);
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 

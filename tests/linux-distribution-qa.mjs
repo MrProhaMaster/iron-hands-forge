@@ -70,7 +70,7 @@ function launch(directory, label, args, env) {
 }
 
 async function waitReady(record) {
-  const deadline = Date.now() + 225_000;
+  const deadline = Date.now() + 660_000;
   while (!record.ready && !record.ended && Date.now() < deadline) await delay(50);
   assert.ok(record.ready, record.label + ' did not become ready: ' + record.stdout + '\n' + record.stderr);
   assert.equal(record.ready.appId, 'iron-hands-forge');
