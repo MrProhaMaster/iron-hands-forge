@@ -25,10 +25,10 @@ if ($explicitDataRoot) { $start.ArgumentList.Add('--data-root'); $start.Argument
 $process = [Diagnostics.Process]::Start($start)
 try {
     $base = "http://127.0.0.1:$port"
-    $deadline = [DateTime]::UtcNow.AddSeconds(25)
+    $deadline = [DateTime]::UtcNow.AddSeconds(225)
     $health = $null
     do {
-        try { $health = Invoke-RestMethod -Uri "$base/api/health" -TimeoutSec 1 } catch { }
+        try { $health = Invoke-RestMethod -Uri "$base/api/health" -NoProxy -TimeoutSec 180 } catch { }
         if (-not $health) { Start-Sleep -Milliseconds 150 }
     } while (-not $health -and -not $process.HasExited -and [DateTime]::UtcNow -lt $deadline)
     if (-not $health) { throw 'Published application did not become healthy.' }

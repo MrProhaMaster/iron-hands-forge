@@ -188,7 +188,7 @@ test('cold synchronous resource inspection survives startup and concurrent launc
     assert.equal(health.pid,owner.child.pid,'The reuser must leave the same warmed HTTP owner running');
     assert.equal(health.appRoot,fs.realpathSync(fixture));
     assert.equal(health.resourcesReady,true);
-    assert.ok(health.checks>=3,'Cold timeout must be followed by a successful startup retry and instance reuse');
+    assert.ok(health.checks>=2,'The first launch and concurrent reuser must reach the same verified server');
   } finally {
     for(const instance of [second,first])if(instance)await stop(instance);
     cleanup(folder);

@@ -12,6 +12,9 @@ namespace IronHandsForge.Launcher;
 internal static class Program
 {
     private const string AppId = "iron-hands-forge";
+    // A first launch reads several GB from the local library before reporting readiness.
+    private static readonly TimeSpan OwnedStartupTimeout = TimeSpan.FromMinutes(3);
+    private static readonly TimeSpan StartupLockTimeout = OwnedStartupTimeout + TimeSpan.FromSeconds(30);
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
     public static async Task<int> Main(string[] args)
@@ -66,7 +69,7 @@ internal static class Program
         Environment.SetEnvironmentVariable("NODE_DISABLE_COMPILE_CACHE", "1");
 
         using var handler = new HttpClientHandler { UseProxy = false };
-        using var client = new HttpClient(handler) { Timeout = TimeSpan.FromMilliseconds(850) };
+        using var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
         using var cancellation = new CancellationTokenSource();
         ConsoleCancelEventHandler cancelHandler = (_, e) => { e.Cancel = true; cancellation.Cancel(); };
         Console.CancelKeyPress += cancelHandler;
@@ -124,10 +127,12 @@ internal static class Program
 
                 Health? health = null;
                 var watch = Stopwatch.StartNew();
-                while (watch.Elapsed < TimeSpan.FromSeconds(25) && !ownedServer.HasExited)
+                while (watch.Elapsed < OwnedStartupTimeout && !ownedServer.HasExited)
                 {
                     cancellation.Token.ThrowIfCancellationRequested();
-                    health = await GetHealth(client, port, cancellation.Token);
+                    var remaining = OwnedStartupTimeout - watch.Elapsed;
+                    if (remaining <= TimeSpan.Zero) break;
+                    health = await GetHealth(client, port, cancellation.Token, remaining);
                     if (Matches(health, productRoot, version, dataRoot, stateRoot) && health!.Ready) break;
                     await Task.Delay(180, cancellation.Token);
                 }
@@ -178,12 +183,12 @@ internal static class Program
         while (await reader.ReadLineAsync() is { } line) writer.WriteLine($"{DateTimeOffset.UtcNow:O} [{source}] {line}");
     }
 
-    private static async Task<Health?> GetHealth(HttpClient client, int port, CancellationToken cancellation)
+    private static async Task<Health?> GetHealth(HttpClient client, int port, CancellationToken cancellation, TimeSpan? timeout = null)
     {
         try
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-            deadline.CancelAfter(TimeSpan.FromMilliseconds(850));
+            deadline.CancelAfter(timeout ?? TimeSpan.FromMilliseconds(850));
             using var response = await client.GetAsync($"http://127.0.0.1:{port}/api/health", HttpCompletionOption.ResponseHeadersRead, deadline.Token);
             if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > 65536) return null;
             await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
@@ -245,7 +250,7 @@ internal static class Program
         {
             cancellation.ThrowIfCancellationRequested();
             try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
-            catch (IOException) when (watch.Elapsed < TimeSpan.FromSeconds(25))
+            catch (IOException) when (watch.Elapsed < StartupLockTimeout)
             { await Task.Delay(200, cancellation); }
             catch (IOException error)
             { throw new IOException("Another launcher is still starting this application, or the startup lock cannot be opened. Try again shortly.", error); }

@@ -50,11 +50,13 @@ function healthMatches(health, expected) {
     samePath(health.appRoot, expected.appRoot) && samePath(health.dataRoot, expected.dataRoot) && samePath(health.stateRoot, expected.stateRoot);
 }
 
-function getHealth(port, timeout = 850) {
+// Only the child we started gets a long probe for first-time resource verification.
+const OWNED_STARTUP_MS = 180_000;
+function getHealth(port, timeout = 850, signal) {
   return new Promise(resolve => {
     let done = false;
     const finish = value => {if (!done) {done = true; resolve(value);}};
-    const request = http.get({hostname: '127.0.0.1', port, path: '/api/health', agent: false}, response => {
+    const request = http.get({hostname: '127.0.0.1', port, path: '/api/health', agent: false, signal}, response => {
       if (response.statusCode !== 200 || Number(response.headers['content-length']) > 65536) {response.destroy(); finish(null); return;}
       let bytes = 0;
       const chunks = [];
@@ -71,15 +73,11 @@ function getHealth(port, timeout = 850) {
   });
 }
 
-async function waitForOwnedHealth(port, expected, {signal, timeout = 15000} = {}) {
+async function waitForOwnedHealth(port, expected, {signal, timeout = OWNED_STARTUP_MS} = {}) {
   const deadline = Date.now() + timeout;
-  // The first health request synchronously verifies the bundled models in this
-  // same process. Its cold work can outlast a short HTTP probe; later probes use
-  // the verified resource caches. Keep foreign-service probes short and retry
-  // only the server that this launcher has just bound itself.
   do {
     signal?.throwIfAborted();
-    const health = await getHealth(port, Math.min(850, Math.max(1, deadline - Date.now())));
+    const health = await getHealth(port, Math.max(1, deadline - Date.now()), signal);
     signal?.throwIfAborted();
     if (healthMatches(health, expected)) return health;
     const remaining = deadline - Date.now();
@@ -97,7 +95,7 @@ function lockAddress(appRoot) {
   return process.platform === 'win32' ? '\\\\.\\pipe\\ihf-start-' + key : '\0ihf-start-' + key;
 }
 
-async function acquireStartupLock(appRoot, {signal, timeout = 25000} = {}) {
+async function acquireStartupLock(appRoot, {signal, timeout = OWNED_STARTUP_MS + 30_000} = {}) {
   const address = lockAddress(appRoot), deadline = Date.now() + timeout;
   while (true) {
     signal?.throwIfAborted();
