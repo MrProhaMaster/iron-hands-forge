@@ -61,3 +61,30 @@ export function graftCustomStlHelmet(target,model,headAsset,connector,addView){
  const headMeshes=append(headAsset,false),connectorMeshes=connector?append(connector,true):0;
  return {id:model.id,headJoint:'HEAD',headMeshes,connectorMeshes,sourceActorScale:model.sourceActorScale,...(model.motionLimitsYawDegrees?{motionLimitsYawDegrees:model.motionLimitsYawDegrees}:{})};
 }
+
+/** Keep the fitted part's assembled rest position, then follow its native joint. */
+export function graftFittedStlPart(target,model,source,addView){
+ const jointIds=[...new Set(target.skins.flatMap(s=>s.joints))].filter(i=>target.nodes[i].name===model.joint);
+ if(jointIds.length!==1)fail('missing or ambiguous mount '+model.joint+' for '+model.id);
+ const joint=jointIds[0],donorWorld=worldMatrices(source.json);
+ // Fitting GLBs already include the actor scale. The builder applies it to the entire rig last.
+ const invScale=1/model.sourceActorScale;
+ const fromAssembly=worldMatrices(target)(joint).clone().invert().multiply(new Matrix4().makeScale(invScale,invScale,invScale));
+ const copier=copyAsset(target,source,addView,{
+  materialExtras:m=>({forgeCustomSTL:true,forgeCustomSTLArmour:/armour|armor/i.test(m.name||''),forgeSlot:model.slot}),
+  meshExtras:{forgeSlot:model.slot,forgeCustomSTL:model.id},
+ });
+ let meshes=0;
+ for(const [i,node] of source.json.nodes.entries()){
+  if(node.mesh===undefined)continue;
+  if(node.skin!==undefined)fail('expected a rigid fitted part: '+model.id);
+  const index=target.nodes.length;
+  const donor=donorWorld(i);
+  target.nodes.push({name:node.name,mesh:copier.mesh(node.mesh),matrix:fromAssembly.clone().multiply(donor).toArray(),
+   extras:{...node.extras,source_name:node.name,forgeSlot:model.slot,forgeCustomSTL:model.id,forgeRigidMount:model.joint}});
+  (target.nodes[joint].children??=[]).push(index);
+  meshes++;
+ }
+ if(!meshes)fail('empty fitted part: '+model.id);
+ return {id:model.id,slot:model.slot,joint:model.joint,meshes,sourceActorScale:model.sourceActorScale};
+}

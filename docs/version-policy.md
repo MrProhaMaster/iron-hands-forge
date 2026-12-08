@@ -17,3 +17,5 @@ The new public **0.5.0** is a separate release with the approved game-style armo
 Public **0.5.1** was authorised separately on 2026-11-03. It adds the reviewed Custom STL helmets to the portable library. Windows and native Linux checks apply to this release independently of 0.5.0.
 
 On 2026-11-28 the user requested preparation of the 0.6.0 Windows and Linux release. Local distribution files use 0.6.0. The most recent publication approval is for 0.5.1.
+
+The offline installers for **0.6.0** were published on 2026-11-28. On 2026-12-09 the user authorised the Windows and Linux release of **0.6.1**. The release includes the updated native cosmetic catalogue and reviewed Custom STL armour.

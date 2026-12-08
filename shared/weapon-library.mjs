@@ -85,7 +85,10 @@ export function loadWeaponLibrary(dataRoot,config,kind) {
  }
  const weapons=[],revisions=[stamp],seen=new Set(),realRoot=fs.realpathSync(root);
  for(const row of cached.rows) {
-  if(!['loyalist','chaos'].includes(row.faction)||!/^\w+$/.test(row.family)||row.id!==row.faction+'-'+row.family||seen.has(row.id))throw Error('Invalid '+kind.label+' identity');
+  const baseId=row.faction+'-'+row.family;
+  const variantOk=row.variant===undefined?row.id===baseId:
+   typeof row.variant==='string'&&/^\w+$/.test(row.variant)&&row.id===baseId+'--'+row.variant&&config?.weaponVariants?.[row.id]===baseId;
+  if(!['loyalist','chaos'].includes(row.faction)||!/^\w+$/.test(row.family)||!variantOk||seen.has(row.id))throw Error('Invalid '+kind.label+' identity');
   if(kind===firearmEquipment&&(!Array.isArray(row.classIds)||row.classIds.some(id=>typeof id!=='string')||typeof row.socket!=='string'||!row.socket))throw Error('Missing firearm class or mounting data: '+row.id);
   seen.add(row.id);
   if(typeof row.file!=='string'||!/^[-\w./]+\.glb$/i.test(row.file)||row.file.split('/').some(v=>!v||v==='.'||v==='..'))throw Error('Invalid '+kind.label+' model path');
@@ -96,7 +99,7 @@ export function loadWeaponLibrary(dataRoot,config,kind) {
   if(validModel(file,revision,row.sha256))weapons.push({...row,modelPath:file});
  }
  const families=carryFamilies(dataRoot,config,revisions,kind);
- return {weapons:weapons.filter(weapon=>families.has(kind===firearmEquipment?weapon.id:weapon.family)),revision:revisions.join('|')};
+ return {weapons:weapons.filter(weapon=>families.has(kind===firearmEquipment?(config?.weaponVariants?.[weapon.id]||weapon.id):weapon.family)),revision:revisions.join('|')};
 }
 
 function compatible(weapon,frame) {

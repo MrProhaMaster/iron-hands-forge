@@ -5,7 +5,7 @@ import {bodyFrameTemplate} from '/shared/body-frame-template.mjs';
 import {restoreFactionOutfit} from '/shared/faction-outfit.mjs';
 import {isShieldOption} from '/shared/shield-options.mjs';
 import {armourSlotGroups} from '/shared/armour-slots.mjs';
-import {heraldryOptions,heraldryCompatibility,applyHeraldryChoice} from '/shared/heraldry-options.mjs';
+import {HERALDRY_SLOTS,heraldryOptions,heraldryCompatibility,applyHeraldryChoice} from '/shared/heraldry-options.mjs';
 import {classLabel,slotLabel,optionLabel} from '/shared/ui-labels.mjs';
 import {motionPreviewChannels,classHasPreviewMotion} from '/shared/motion-policy.mjs';
 import {createEightInfluenceSkinning} from '/shared/eight-influence-skinning.mjs';
@@ -84,6 +84,7 @@ function syncFrameControls(){
  }
  if($('part-source').selectedOptions[0]?.disabled)$('part-source').value='all';
  $('iron-hands-heraldry').hidden=chaos;
+ $('apothecary-white').hidden=!catalog?.cosmetics?.armourPaintPresets?.Apothecary_White;
  $('catalog-info').textContent=frames.length+(chaos?' Chaos':' Loyalist')+' body frame'+(frames.length===1?'':'s');
 }
 function switchFrame(frameId){
@@ -132,7 +133,11 @@ function updatePaint(){
   }
   if(mat.userData.forgeCustomSTL){
    mat.wireframe=$('wireframe').checked;
-   if(mat.userData.forgeCustomSTLArmour)mat.color.set(resolveAppearance(soldier(),'HELMET','armor').color);
+   if(mat.userData.forgeCustomSTLArmour){
+    const look=resolveAppearance(soldier(),mat.userData.forgeSlot||'HELMET','armor');
+    mat.color.set(look.color);
+    if(mat.userData.forgeSlot){mat.metalness=look.metallic;mat.roughness=look.roughness}
+   }
    continue;
   }
   if(mat.userData.forgeDecal||mesh.userData.forgeDecal||mat.userData.forgeInvisibleDecal)continue;
@@ -228,7 +233,9 @@ function cardIllustration(slot,option){
   return placeholder;
  }
  placeholder.textContent='Preview unavailable';
- const file=cardImages[currentClass.id]?.[slot.id]?.[option.id]||cardImages[currentClass.cardClassId]?.[slot.id]?.[option.id];
+ const donor=option.forgeCrossClass;
+ const sourceCard=donor && option.forgeSm2Update && cardImages[donor.classId]?.[donor.slotId]?.[donor.optionId];
+ const file=sourceCard||cardImages[currentClass.id]?.[slot.id]?.[option.id]||cardImages[currentClass.cardClassId]?.[slot.id]?.[option.id];
  if(typeof file!=='string'||!/^[a-f0-9]{24}\.png$/.test(file))return placeholder;
  const image=document.createElement('img');
  image.alt='';
@@ -266,7 +273,7 @@ function showOptions(){
  syncShieldMount();
  const slot=currentSlot();if(!slot)return;
  const query=$('part-search').value.trim().toLowerCase(),source=$('part-source').value;
- const filtered=slot.options.filter(o=>(usable(o)||o.forgeUnavailable)&&(!query||(optionLabel(o)+' '+(o.forgeAstartes?' Astartes ':' ')+' '+(o.sourceLabel||'')+o.id+' '+classLabel(o.sourceClassId||o.forgeCrossClass?.classId||currentClass.id)).toLowerCase().includes(query))&&(source==='all'||source==='astartes'&&!!o.forgeAstartes||source==='iron-hands'&&(o.tags?.includes('iron-hands')||/iron_hands|bionic/i.test(o.id))||source==='custom-stl'&&o.tags?.includes('custom-stl')||source==='native'&&!o.forgeCrossClass&&!o.tags?.includes('custom-stl')));
+ const filtered=slot.options.filter(o=>(!o.forgeLegacyAlias||o.id===soldier().selection[slot.id])&&(usable(o)||o.forgeUnavailable)&&(!query||(optionLabel(o)+' '+(o.forgeAstartes?' Astartes ':' ')+' '+(o.sourceLabel||'')+o.id+' '+classLabel(o.sourceClassId||o.forgeCrossClass?.classId||currentClass.id)).toLowerCase().includes(query))&&(source==='all'||source==='astartes'&&!!o.forgeAstartes||source==='iron-hands'&&(o.tags?.includes('iron-hands')||/iron_hands|bionic/i.test(o.id))||source==='custom-stl'&&o.tags?.includes('custom-stl')||source==='native'&&!o.forgeCrossClass&&!o.tags?.includes('custom-stl')));
  const rows=deduplicateOptionsByName(filtered,{selectedId:soldier().selection[slot.id]});
  const pageSize=12,totalPages=Math.max(1,Math.ceil(rows.length/pageSize));page=Math.min(page,totalPages-1);
  $('part-heading').textContent=slotLabel(slot.id,slot.label);$('part-count').textContent=rows.length+' variants';$('parts-page').textContent=(page+1)+' / '+totalPages;$('parts-prev').disabled=page===0;$('parts-next').disabled=page+1===totalPages;
@@ -280,14 +287,14 @@ function showOptions(){
    if(previous===option.id)return;
    const beforeAppearance=structuredClone(marine.appearance);
    marine.selection[slot.id]=option.id;
-   const clearDecal=marine.appearance?.decals?.[slot.id]&&['LEFT_PAULDRON','RIGHT_PAULDRON'].includes(slot.id)&&!heraldryCompatibility(option,slot.id).supported;
+   const clearDecal=marine.appearance?.decals?.[slot.id]&&Object.values(HERALDRY_SLOTS).includes(slot.id)&&!heraldryCompatibility(option,slot.id).supported;
    if(clearDecal)delete marine.appearance.decals[slot.id];
    for(const card of $('part-grid').children)card.setAttribute('aria-pressed',String(card===b));
    updateSelectionText();syncHeraldry();syncShieldMount();
    const stillSelected=()=>currentClass===frame&&soldier()===marine&&marine.selection[slot.id]===option.id;
    try{
     await loadModel();if(!stillSelected())return;
-    if(clearDecal)setStatus('The selected pauldron has no editable emblem area. Its painted emblem was cleared.');
+    if(clearDecal)setStatus('The selected armour has no editable emblem area. Its painted emblem was cleared.');
     persist();
    }catch{
     if(!stillSelected())return;
@@ -298,26 +305,39 @@ function showOptions(){
  });
  $('part-grid').replaceChildren(...cards);$('part-help').textContent=rows.length?'Independent left and right slots. Donor armour is adapted to the selected body frame.':'No matching armour. Try another source or clear the search.';
 }
-const heraldryGroups=['chapter','company'];
+const heraldryGroups=Object.keys(HERALDRY_SLOTS);
+const heraldryPlacement={chapter:'Left pauldron',company:'Right pauldron · Iron Hands clan companies',rightChapter:'Right pauldron',leftKnee:'Left greave',rightKnee:'Right greave'};
+const paletteChannels=[['color','color','primary'],['secondary','secondaryColor','secondary'],['tertiary','tertiaryColor','tertiary']];
 function syncHeraldry(){
  if(frameFaction(currentClass)==='chaos')return;
  const available=heraldryOptions(catalog?.cosmetics?.decals||[]),messages=[];
  for(const name of heraldryGroups){
-  const group=available[name],chosen=soldier().appearance?.decals?.[group.slot],slot=currentClass?.slots.find(s=>s.id===group.slot),compatibility=heraldryCompatibility(selectedOption(slot),name);
+  const group=available[name],active=soldier().appearance?.decals?.[group.slot],otherRightGroup=name==='company'?'rightChapter':name==='rightChapter'?'company':null;
+  const chosen=otherRightGroup&&available[otherRightGroup].options.some(o=>o.id===active?.id)?null:active,slot=currentClass?.slots.find(s=>s.id===group.slot),compatibility=heraldryCompatibility(selectedOption(slot),name);
   const choices=[{id:'',label:'No emblem'},...group.options];
   if(chosen?.id&&!choices.some(d=>d.id===chosen.id)){const source=catalog?.cosmetics?.decals.find(d=>d.id===chosen.id);choices.push({id:chosen.id,label:'Existing emblem — '+(source?.label||chosen.id)})}
   $(name+'-choice').replaceChildren(...choices.map(d=>{const option=document.createElement('option');option.value=d.id;option.textContent=d.label;option.disabled=!!d.id&&!compatibility.supported&&d.id!==chosen?.id;return option}));
   $(name+'-choice').value=chosen?.id||'';$(name+'-choice').disabled=!catalog?.cosmetics?.ready||(!compatibility.supported&&!chosen);
-  for(const [suffix,key]of[['color','color'],['secondary','secondaryColor'],['tertiary','tertiaryColor']]){const input=$(name+'-'+suffix);input.value=chosen?.[key]||chosen?.color||'#FFFFFF';input.disabled=!catalog?.cosmetics?.ready||!compatibility.supported}
-  $(name+'-placement').textContent=(name==='chapter'?'Left pauldron':'Right pauldron · Iron Hands clan companies')+(compatibility.supported?'':' · '+compatibility.reason);
+  const selected=group.options.find(option=>option.id===chosen?.id);
+  for(const [suffix,key,channel] of paletteChannels){
+   const input=$(name+'-'+suffix),defaults=selected?.sourcePatch?selected.classMergedDefaultColoring:null;
+   const native=catalog?.cosmetics?.colors?.find(c=>c.id===defaults?.[channel])?.rgba;
+   const hex=native?'#'+[native.r,native.g,native.b].map(c=>c.toString(16).padStart(2,'0')).join(''):null;
+   input.value=chosen?.[key]||hex||chosen?.color||'#FFFFFF';
+   input.title=native&&!chosen?.[key]?defaults[channel]:'';
+   input.disabled=!chosen||!catalog?.cosmetics?.ready||!compatibility.supported;
+  }
+  $(name+'-placement').textContent=heraldryPlacement[name]+(compatibility.supported?'':' · '+compatibility.reason);
   if(!group.complete&&catalog?.cosmetics?.ready)messages.push('Some '+name+' emblems are missing from the selected library.');
  }
  $('decal-help').textContent=!catalog?.cosmetics?.ready?'Connect the included Iron Hands heraldry library.':messages.join(' ')||'Chapter stays on the left pauldron; Company stays on the right. Each emblem has independent colours.';
 }
-function changeHeraldry(name){
+function changeHeraldry(name,changed){
  if(frameFaction(currentClass)==='chaos')return;
- const slot=name==='chapter'?'LEFT_PAULDRON':'RIGHT_PAULDRON',id=$(name+'-choice').value,existing=soldier().appearance?.decals?.[slot];
- const palette={color:$(name+'-color').value,secondaryColor:$(name+'-secondary').value,tertiaryColor:$(name+'-tertiary').value};
+ const slot=HERALDRY_SLOTS[name],id=$(name+'-choice').value,existing=soldier().appearance?.decals?.[slot];
+ const selected=catalog?.cosmetics?.decals.find(d=>d.id===id);
+ const palette={};
+ for(const [suffix,key] of paletteChannels)if(!selected?.sourcePatch||changed===suffix)palette[key]=$(name+'-'+suffix).value;
  try{
   const choices=heraldryOptions(catalog?.cosmetics?.decals||[])[name].options;
   if(id&&existing?.id===id&&!choices.some(d=>d.id===id)){appearance().decals[slot]={...existing,...palette}}
@@ -436,10 +456,15 @@ for(const id of ['motion-gait','walk-style','melee-weapon','firearm'])$(id).onch
 $('walk-speed').oninput=()=>{if(mixer)mixer.timeScale=Number($('walk-speed').value);$('walk-speed-label').value=$('walk-speed').value+'x';soldier().motion=motionState();persist()};
 $('walk-phase').oninput=()=>{if(!walkAction||!mixer)return;setMotionView(true);walkPlaying=false;$('walk-play').textContent=$('motion-gait').value==='run'?'Play run':'Play walk';walkAction.play();walkAction.paused=false;mixer.setTime(Number($('walk-phase').value)/walkData.fps/Math.max(mixer.timeScale,.01));walkAction.paused=true;$('walk-phase-label').value=$('walk-phase').value+'/'+(walkData.frameCount-1);dirty=true};
 for(const[id,k]of[['armor-color','armor'],['metal-color','metal'],['lens-color','lenses']])$(id).oninput=()=>{soldier().paint[k]=$(id).value;updatePaint();persist()};
+$('apothecary-white').onclick=()=>{
+ const preset=catalog.cosmetics.armourPaintPresets.Apothecary_White;
+ soldier().paint.armor=preset.color;(appearance().finish??={}).metallic=preset.metallic;
+ appearance().finish.roughness=preset.roughness;updatePaint();persist();
+};
 $('finish-metallic').onchange=()=>{(appearance().finish??={}).metallic=$('finish-metallic').checked;updatePaint();persist()};$('finish-roughness').oninput=()=>{(appearance().finish??={}).roughness=Number($('finish-roughness').value);updatePaint();persist()};
 for(const id of ['part-color','part-metallic'])$(id).oninput=()=>{const p=(appearance().parts??={})[category]??={};if(id==='part-color')p.armor=$(id).value;else p.metallic=$(id).checked;updatePaint();persist()};
 $('part-paint-reset').onclick=()=>{if(appearance().parts)delete appearance().parts[category];updatePaint();persist()};
-for(const name of heraldryGroups)for(const suffix of ['choice','color','secondary','tertiary'])$(name+'-'+suffix).onchange=()=>changeHeraldry(name);
+for(const name of heraldryGroups)for(const suffix of ['choice','color','secondary','tertiary'])$(name+'-'+suffix).onchange=()=>changeHeraldry(name,suffix);
 $('save-roster').onclick=async()=>{try{if(classHasPreviewMotion(catalog.motionBindings,soldier().classId))soldier().motion=motionState();await post('/api/save',{soldiers});setStatus('Marine saved.')}catch(e){setStatus(e.message)}};$('refresh-catalog').onclick=async()=>{try{await refreshCatalog();await chooseClass(soldier().classId)}catch(e){setStatus(e.message)}};
 attachForgeTools({getSoldiers:()=>soldiers,getActive:()=>0,getCatalog:()=>catalog||{armor:{classes:[]},manifest:{assets:[]},configured:false},getMotion:motionState,singleWorkspace:true,async reloadCatalog(){await refreshCatalog();await chooseClass(soldier().classId)},async importRecipe(r){const incoming=r.soldiers[0],frame=classes.find(c=>c.id===incoming.classId);
  if(incoming.motion?.stance==='melee'&&(!frame||!weaponsForFrame(frame,catalog.meleeWeapons).some(w=>w.id===incoming.motion.meleeWeapon)))throw Error('This melee weapon is unavailable for the selected body frame.');

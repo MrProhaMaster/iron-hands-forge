@@ -9,7 +9,8 @@ test('the 0.6 series can be built locally', () => {
     assert.throws(() => release.assertIterationVersion(version), /user-approved version policy/);
 });
 
-test('preparing a release keeps publication subject to an explicit release command', () => {
-  for (const version of ['0.6.0', '0.6.1'])
+test('publication is limited to the approved 0.6.1 release', () => {
+  assert.equal(release.assertApprovedPublicationVersion('0.6.1'), '0.6.1');
+  for (const version of ['0.6.0', '0.6.2'])
     assert.throws(() => release.assertApprovedPublicationVersion(version), /explicit user release command/);
 });

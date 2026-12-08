@@ -48,7 +48,7 @@ export function createStudioPreview({getCatalog,getDataRoot,stateRoot}){
    }else delete soldier.motion;
   }
   const onlySlots=partOnly?[data.slotId]:undefined;
-  const fingerprint='forge-studio-assembly-gauntlet-r6|'+String(catalog.firearmRevision||'')+'|'+String(catalog.meleeRevision||'')+'|'+String(catalog.registryFingerprint||'')+'|'+String(catalog.cosmeticsRevision||'')+'|'+JSON.stringify((catalog.manifest?.assets||[]).map(a=>[a.asset,a.assetRevision]));
+  const fingerprint='forge-studio-assembly-mount-r8|'+String(catalog.firearmRevision||'')+'|'+String(catalog.meleeRevision||'')+'|'+String(catalog.registryFingerprint||'')+'|'+String(catalog.cosmeticsRevision||'')+'|'+JSON.stringify((catalog.manifest?.assets||[]).map(a=>[a.asset,a.assetRevision]));
   const cacheInput={recipe,onlySlots,dataRoot,fingerprint};
   if(equipmentForMotion(recipe.soldiers[0].motion))cacheInput.weaponMaterials=weaponMaterialRevision;
   const key=crypto.createHash('sha256').update(JSON.stringify(cacheInput)).digest('hex').slice(0,32);

@@ -51,21 +51,27 @@ export function augmentCustomizationRegistry(registry){
     target.initialSelection[slotId]=id;
    }
    const ids=new Set(slot.options.map(o=>o.id));
+   // Old recipes could select a specific donor before this frame received the
+   // same retail region itself. Keep the exact donor under its saved ID.
+   const newlyNative=new Set(slot.options.filter(o=>o.forgeSm2Update?.priorAvailability==='absent').map(o=>o.id));
    for(const source of classes){
     if(source.id===target.id||source.faction!==target.faction)continue;
     const donor=source.slots.find(s=>s.id===slotId);if(!donor)continue;
     for(const option of donor.options){
      if(option.forgeCrossClass||option.forgeBionic||option.forgeAstartes||option.forgeEmpty)continue;
-     if(ids.has(option.id))continue;
+     const legacyAlias=newlyNative.has(option.id)&&(!option.forgeSm2Update||option.forgeSm2Update.priorAvailability==='available');
+     if(ids.has(option.id)&&!legacyAlias)continue;
      if(!Array.isArray(option.meshes)||!option.meshes.length||!Array.isArray(option.resolvedObjectIds)||!option.resolvedObjectIds.length||option.geometryAvailable===false||option.geometryComplete===false)continue;
      const id='forge:'+source.id+':'+option.id;if(ids.has(id))continue;
-     slot.options.push({...structuredClone(option),id,isInitial:false,isDefault:false,shared:true,sourceClassId:source.id,sourceAsset:source.tpl,sourceOptionId:option.id,sourceLabel:source.label||source.id,forgeCrossClass:{classId:source.id,asset:source.tpl,slotId,optionId:option.id}});
+     const casting=(legacyAlias && donor.forgePriorDonors?.[option.id])||option;
+     slot.options.push({...structuredClone(casting),id,isInitial:false,isDefault:false,shared:true,...(legacyAlias?{forgeLegacyAlias:true}:{}),sourceClassId:source.id,sourceAsset:source.tpl,sourceOptionId:option.id,sourceLabel:source.label||source.id,forgeCrossClass:{classId:source.id,asset:source.tpl,slotId,optionId:option.id}});
      ids.add(id);
     }
    }
   }
  }
  result.customization={version:1,policy:'cross-class-packaged-geometry',offline:true};
+ for(const target of result.classes)for(const slot of target.slots||[])delete slot.forgePriorDonors;
  excludeNamedParts(result);
  for(const frame of result.classes||[])configureChaosBulwarkShield(frame);
  return result;

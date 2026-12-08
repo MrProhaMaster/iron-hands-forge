@@ -10,15 +10,16 @@ export function resolveMotionBinding(config,classId,gait,stance,weaponId,options
  if(!group||group.status!=='validated'||alias&&(alias.status!=='source-backed-profile'||alias.asset!==group.asset||!alias.profileId||alias.profileId!==classId))throw Error('Movement is not verified for this class');
  const meleeWeapon=stance==='melee'?weaponId:undefined;
  const firearm=stance==='armed'?weaponId:undefined;
+ const poseId=Object.hasOwn(config.weaponVariants||{},weaponId)?config.weaponVariants[weaponId]:weaponId;
  let clip,clipId,family;
  if(firearm!==undefined && firearm!==null){
   const carry=config.firearmCarry;
-  if(typeof firearm!=='string'||!firearm.startsWith(chaos?'chaos-':'loyalist-')||!carry?.ids?.includes(firearm))throw Error('Firearm does not match the body frame faction or the prepared weapon catalogue');
+  if(typeof firearm!=='string'||!firearm.startsWith(chaos?'chaos-':'loyalist-')||!carry?.ids?.includes(poseId))throw Error('Firearm does not match the body frame faction or the prepared weapon catalogue');
   clip=carry.clips?.[gait];clipId=gait+'_'+firearm;
  }else if(stance==='melee'){
   const prefix=chaos?'chaos-':'loyalist-';
   if(typeof meleeWeapon!=='string'||!meleeWeapon.startsWith(prefix))throw Error('Melee weapon does not match the body frame faction');
-  family=meleeWeapon.slice(prefix.length);
+  family=poseId.slice(prefix.length);
   const carry=config.meleeCarry;
   if(!carry?.families?.includes(family)||!Object.hasOwn(carry.clips||{},gait))throw Error('Unknown equipped melee motion');
   clip=carry.clips[gait];
@@ -32,7 +33,7 @@ export function resolveMotionBinding(config,classId,gait,stance,weaponId,options
  if(typeof clip.output!=='string'||!clip.output||clip.output.includes('\0')||clip.output.startsWith('/')||clip.output.includes('..')||clip.output.includes('\\')||clip.output.includes(':'))throw Error('Unsafe motion path');
  return{classId,asset:group.asset,clipId,...clip,bindingPolicy:firearm?'native-firearm-gait-and-hold':family?'native-gait-and-equipped-carry':alias?'source-backed-astartes-profile-preview':group.bindingPolicy||config.bindingPolicy,
   ...(alias?{bodyFrameAlias:{profileId:alias.profileId,baseClassId:sourceId,sourceModel:alias.sourceModel,preserveSourceTiming:true}}:{}),
-  ...(firearm?{firearm,firearmCarryRevision:config.firearmCarry.revision,shieldOnArm:options.shieldOnArm===true}:{}),
+  ...(firearm?{firearm,...(poseId!==firearm?{firearmPoseId:poseId}:{}),firearmCarryRevision:config.firearmCarry.revision,shieldOnArm:options.shieldOnArm===true}:{}),
   ...(family?{meleeWeapon,meleeFamily:family,meleeCarryRevision:config.meleeCarry.revision,
    ...(config.meleeCarry.clearanceFit?.classId===classId && config.meleeCarry.clearanceFit.family===family
     ?{meleeCarryFit:config.meleeCarry.clearanceFit.id}:{})}:{}),inheritedOnlyChannels:[...(config.inheritedOnlyChannels||[]),...(group.inheritedOnlyChannels||[])],canonicalGameFacialController:false};
@@ -45,7 +46,7 @@ export function resolveEquippedMotionData(data,binding){
   if(data.equippedFirearm!==binding.firearm||!!data.shieldOnArm!==!!binding.shieldOnArm)throw Error('Equipped firearm motion does not match the request');
   return data;
  }
- const entry=data.firearmGrips?.[binding.firearm];
+ const entry=data.firearmGrips?.[binding.firearmPoseId||binding.firearm];
  if(!entry)throw Error('Equipped firearm grip is missing');
  const shield=binding.shieldOnArm&&entry.profile==='pistol';
  const profile=shield?'shield':entry.profile;

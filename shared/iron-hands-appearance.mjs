@@ -102,7 +102,8 @@ function renderPlacementTexture(dataRoot,library,request,placement){
  const textures=placement.material.textures||{},baseRef=library.textures[textures.base],maskRef=library.textures[textures.colorMask];
  if(!baseRef||!maskRef)throw Error('Selected native decal requires a base image and RGB color mask');
  const base=decodePNG(fs.readFileSync(resourcePath(dataRoot,baseRef.path))),mask=decodePNG(fs.readFileSync(resourcePath(dataRoot,maskRef.path)));
- const primary=request.color??'#FFFFFF',chosen=[primary,request.secondaryColor??primary,request.tertiaryColor??primary];
+ const native=placement.decal?.sourcePatch==='16.0'?placement.decal.classMergedDefaultColoring:null;
+ const primary=request.color??native?.primary??'#FFFFFF',chosen=[primary,request.secondaryColor??native?.secondary??primary,request.tertiaryColor??native?.tertiary??primary];
  const colors=chosen.map(c=>colorRGBA(c,library)),result=composeDecalRGBA(base,mask,colors);
  const png=encodePNG(result);
  return{png,width:result.width,height:result.height,mimeType:'image/png',diagnostics:{...result.diagnostics,

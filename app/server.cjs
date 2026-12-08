@@ -7,6 +7,7 @@ const {loadIronHandsLibrary,augmentIronHandsRegistry}=require('../shared/iron-ha
 const {migrateSingleWorkspace}=require('../shared/single-workspace.cjs');
 const {loadCustomStlLibrary,augmentCustomStlRegistry,customStlSummary}=require('../shared/custom-stl-library.cjs');
 const {loadAstartesLibrary,augmentAstartesRegistry}=require('../shared/astartes-library.cjs');
+const {loadUpdateLibrary,augmentUpdateRegistry}=require('../shared/sm2-update-library.cjs');
 const APP_ROOT=path.resolve(__dirname,'..'),UI=__dirname,VERSION=JSON.parse(fs.readFileSync(path.join(APP_ROOT,'package.json'))).version;
 const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.glb':'model/gltf-binary','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.svg':'image/svg+xml','.dds':'image/vnd-ms.dds'};
 const read=(file,fallback={})=>{try{return JSON.parse(fs.readFileSync(file,'utf8'))}catch{return fallback}};
@@ -26,10 +27,14 @@ function createForgeServer(options={}){
  const motionBindings=read(path.join(APP_ROOT,'shared/motion-bindings.json'));
  const bundledDataRoot=path.join(APP_ROOT,'data');
  let dataRoot=resolveDataRoot({appRoot:APP_ROOT,stateRoot,dataRoot:options.dataRoot,motionBindings});
- const resources=()=>inspectResourceLibrary(dataRoot,motionBindings);
+ const resources=(catalogSnapshot=false)=>inspectResourceLibrary(dataRoot,motionBindings,catalogSnapshot);
  const dataSource=()=>dataRoot===bundledDataRoot?'bundled':'custom';
  const jobs=new Map(),children=new Set(),buildTool=options.buildTool||path.join(APP_ROOT,'tools/build_from_recipe.mjs');let activeJob=null;
- async function catalog(melee,firearms){const {augmentCustomizationRegistry}=await customizationCatalog(),{loadServoPose}=await servoPolicy();const servo=loadServoPose(dataRoot);const library=resources(),bionic=loadBionicLibrary(dataRoot),iron=loadIronHandsLibrary(dataRoot),astartes=loadAstartesLibrary(dataRoot),customStl=loadCustomStlLibrary(dataRoot),armor=augmentCustomStlRegistry(augmentCustomizationRegistry(augmentAstartesRegistry(augmentIronHandsRegistry(augmentBionicRegistry(library.armor,bionic),iron),astartes)),customStl),m=library.manifest,assets=library.assets.map(a=>({...a,raw:undefined,metadata:undefined,sourceVersion:5,assetRevision:(()=>{try{const s=fs.statSync(nativeSourcePath(dataRoot,a.asset,library.chaos,'.glb'));return s.size+':'+s.mtimeMs+'|'+(bionic.classes.find(c=>c.asset===a.asset)?.revision||'native')}catch{return 'missing'}})()}));const semantic=(armor.classes||[]).map(c=>({id:c.id,slots:c.slots.map(s=>({id:s.id,options:s.options.map(o=>o.id).sort()})).sort((a,b)=>a.id.localeCompare(b.id))})).sort((a,b)=>a.id.localeCompare(b.id));const {weaponCatalog,meleeEquipment,firearmEquipment}=await weaponLibrary();return{native:{parts:[]},armor,meleeWeapons:weaponCatalog(melee,armor,motionBindings,meleeEquipment),meleeRevision:melee.revision,firearms:weaponCatalog(firearms,armor,motionBindings,firearmEquipment),firearmRevision:firearms.revision,manifest:{...m,game:undefined,output:undefined,assets},configured:library.configured,dataRoot,dataSource:dataSource(),resourceStatus:{ready:library.resourcesReady,bundled:library.bundled,missingFiles:library.missingFiles,issues:library.issues},motionBindings,motionRevision:[(()=>{try{return String(fs.statSync(path.join(dataRoot,'assets/animations/motion-manifest.json')).mtimeMs)}catch{return 'legacy'}})(),motionBindings.meleeCarry?.revision||'',melee.revision,motionBindings.firearmCarry?.revision||'',firearms.revision].join('|'),registryFingerprint:crypto.createHash('sha256').update(JSON.stringify(semantic)).digest('hex'),gameBuild:String(m.gameBuild||armor.gameBuild||'unknown'),customization:{version:1,enabled:true,crossClass:true,singleWorkspace:true,factions:true},cosmeticsRevision:iron.revision+'|'+servo.revision+'|'+astartes.revision+'|'+customStl.revision,customStl:{...customStlSummary(customStl),revision:customStl.revision},astartes:{ready:astartes.ready,revision:astartes.revision,profileIds:astartes.profiles.map(p=>p.id),optionCount:astartes.options.length,unavailableCount:astartes.unavailableOptions?.length||0,modelCount:astartes.models.length},servoPose:{ready:servo.ready,revision:servo.revision},cosmetics:{ready:iron.ready,decals:iron.decals,colors:iron.colors,armorTags:iron.armorTags}}}
+ async function catalog(melee,firearms,{library,bionic,iron,astartes,customStl,update,servo}){
+  const dataRoot=library.dataRoot;
+  const {augmentCustomizationRegistry}=await customizationCatalog();
+  const retail=augmentUpdateRegistry(augmentIronHandsRegistry(augmentBionicRegistry(library.armor,bionic),iron),update);
+  const armor=augmentCustomStlRegistry(augmentCustomizationRegistry(augmentAstartesRegistry(retail,astartes)),customStl),m=library.manifest,assets=library.assets.map(a=>({...a,raw:undefined,metadata:undefined,sourceVersion:5,assetRevision:(()=>{try{const s=fs.statSync(nativeSourcePath(dataRoot,a.asset,library.chaos,'.glb'));return s.size+':'+s.mtimeMs+'|'+(bionic.classes.find(c=>c.asset===a.asset)?.revision||'native')}catch{return 'missing'}})()}));const semantic=(armor.classes||[]).map(c=>({id:c.id,slots:c.slots.map(s=>({id:s.id,options:s.options.map(o=>o.id).sort()})).sort((a,b)=>a.id.localeCompare(b.id))})).sort((a,b)=>a.id.localeCompare(b.id));const {weaponCatalog,meleeEquipment,firearmEquipment}=await weaponLibrary();return{native:{parts:[]},armor,meleeWeapons:weaponCatalog(melee,armor,motionBindings,meleeEquipment),meleeRevision:melee.revision,firearms:weaponCatalog(firearms,armor,motionBindings,firearmEquipment),firearmRevision:firearms.revision,manifest:{...m,game:undefined,output:undefined,assets},configured:library.configured,dataRoot,dataSource:dataSource(),resourceStatus:{ready:library.resourcesReady,bundled:library.bundled,missingFiles:library.missingFiles,issues:library.issues},motionBindings,motionRevision:[(()=>{try{return String(fs.statSync(path.join(dataRoot,'assets/animations/motion-manifest.json')).mtimeMs)}catch{return 'legacy'}})(),motionBindings.meleeCarry?.revision||'',melee.revision,motionBindings.firearmCarry?.revision||'',firearms.revision].join('|'),registryFingerprint:crypto.createHash('sha256').update(JSON.stringify(semantic)).digest('hex'),gameBuild:String(m.gameBuild||armor.gameBuild||'unknown'),customization:{version:1,enabled:true,crossClass:true,singleWorkspace:true,factions:true},cosmeticsRevision:iron.revision+'|'+servo.revision+'|'+astartes.revision+'|'+customStl.revision+'|'+update.revision,sm2Update:{ready:update.ready,patch:'16.0',gameBuild:update.gameBuild,options:update.options.length,models:update.models.length},customStl:{...customStlSummary(customStl),revision:customStl.revision},astartes:{ready:astartes.ready,revision:astartes.revision,profileIds:astartes.profiles.map(p=>p.id),optionCount:astartes.options.length,unavailableCount:astartes.unavailableOptions?.length||0,modelCount:astartes.models.length},servoPose:{ready:servo.ready,revision:servo.revision},cosmetics:{ready:iron.ready,decals:iron.decals,colors:iron.colors,armorTags:iron.armorTags,armourPaintPresets:iron.patch16ShaderColors||{}}}}
  // The GUI saves on every outfit change. Reuse the same faction catalogue across
  // draft validation, preview and export until data or the resource folder changes.
  let lastCatalog=null;
@@ -45,16 +50,18 @@ function createForgeServer(options={}){
   return entry.clip;
  }
  async function currentCatalog(){
-  const folder=dataRoot,library=resources();
+  const folder=dataRoot,library=resources(true);
+  const {ironHands:iron,astartes,customStl}=library;
+  const bionic=loadBionicLibrary(folder),update=library.update;
   const stamp=file=>{try{const stat=fs.statSync(file);return stat.size+':'+stat.mtimeMs}catch{return 'missing'}};
   const modelRevisions=library.assets.map(a=>a.asset+':'+stamp(nativeSourcePath(folder,a.asset,library.chaos,'.glb'))).join('|');
   const servo=(await servoPolicy()).loadServoPose(folder);
   const {loadWeaponLibrary,meleeEquipment,firearmEquipment}=await weaponLibrary();
   const melee=loadWeaponLibrary(folder,motionBindings,meleeEquipment),firearms=loadWeaponLibrary(folder,motionBindings,firearmEquipment);
   const keys=[folder,melee.revision,firearms.revision,library.armor.classes?.[0],library.manifest,modelRevisions,library.chaos.revision,library.resourcesReady,library.issues.join('|'),servo.revision,stamp(path.join(folder,'assets/animations/motion-manifest.json')),
-   loadBionicLibrary(folder).revision,loadIronHandsLibrary(folder).revision,loadAstartesLibrary(folder).revision,loadCustomStlLibrary(folder).revision];
+   bionic.revision,iron.revision,astartes.revision,customStl.revision,update.revision];
   if(lastCatalog&&keys.every((key,i)=>key===lastCatalog.keys[i]))return lastCatalog.pending;
-  const pending=catalog(melee,firearms);
+  const pending=catalog(melee,firearms,{library,bionic,iron,astartes,customStl,update,servo});
   lastCatalog={keys,pending};
   try{return await pending}catch(e){if(lastCatalog?.pending===pending)lastCatalog=null;throw e}
  }

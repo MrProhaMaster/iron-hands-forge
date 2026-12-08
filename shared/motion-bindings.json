@@ -404,5 +404,14 @@
         "output": "SM2-firearms/decoded/run.animation.json"
       }
     }
+  },
+  "weaponVariants": {
+    "loyalist-arifle_bolt_rifle--heroic_decimation": "loyalist-arifle_bolt_rifle",
+    "loyalist-hwpn_support_heavy_bolter--heroic_decimation": "loyalist-hwpn_support_heavy_bolter",
+    "loyalist-pwpn_plasma_exterminator--heroic_decimation": "loyalist-pwpn_plasma_exterminator",
+    "loyalist-hgun_heavy_bolt_pistol--heroic_decimation": "loyalist-hgun_heavy_bolt_pistol",
+    "loyalist-hwpn_las_fusil--heroic_decimation": "loyalist-hwpn_las_fusil",
+    "loyalist-smg_occulus_bolt_carbine--deathwatch": "loyalist-smg_occulus_bolt_carbine",
+    "loyalist-power_halberd--heroic_decimation": "loyalist-power_halberd"
   }
 }

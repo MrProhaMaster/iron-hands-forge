@@ -116,7 +116,7 @@ internal static class Program
                     StandardOutputEncoding = Encoding.UTF8,
                     StandardErrorEncoding = Encoding.UTF8
                 };
-                foreach (var argument in new[] { serverPath, "--data-root", dataRoot, "--state-root", stateRoot, "--port", port.ToString(System.Globalization.CultureInfo.InvariantCulture) }) start.ArgumentList.Add(argument);
+                foreach (var argument in new[] { "--preserve-symlinks-main", serverPath, "--data-root", dataRoot, "--state-root", stateRoot, "--port", port.ToString(System.Globalization.CultureInfo.InvariantCulture) }) start.ArgumentList.Add(argument);
                 start.Environment["TEMP"] = temporaryRoot;
                 start.Environment["TMP"] = temporaryRoot;
                 start.Environment["NODE_COMPILE_CACHE"] = nodeCache;

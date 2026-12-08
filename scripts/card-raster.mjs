@@ -47,6 +47,10 @@ function axes(slot, center, hint){
   const sign=Math.abs(center[0])>.01?Math.sign(center[0]):slot.startsWith('LEFT')?1:-1;
   az=sign*(slot.includes('PAULDRON')?1.05:slot.includes('GAUNTLET')?.70:.35);
   el=.11;
+  if(hint==='gorgon-casting'||hint==='proha-casting'){
+   az=sign*1.39;
+   el=hint==='gorgon-casting'?.37:.91;
+  }
  }else if(/BACKPACK|CLOAK|COAT/.test(slot)||(/VANITY|MODDED/.test(slot)&&/backpack|jetpack|powerplant|cloak|cape/i.test(hint))){
   az=2.80; el=.16;
  }else if(/HEAD|HELM/.test(slot)){az=.25;el=.055}

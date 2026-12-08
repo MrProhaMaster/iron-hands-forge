@@ -22,6 +22,7 @@ export const IRON_HANDS_COMPANIES=rows([
  {id:'Right_Pau_Decal_IH_Vurgaan',label:'Clan Vurgaan'},
  {id:'Right_Pau_Decal_IH_Dorrvok',label:'Clan Dorrvok'}
 ]);
+export const HERALDRY_SLOTS=Object.freeze({chapter:CHAPTER_SLOT,company:COMPANY_SLOT,rightChapter:COMPANY_SLOT,leftKnee:'LEFT_GREAVE',rightKnee:'RIGHT_GREAVE'});
 export function heraldryOptions(decals=[]){
  if(!Array.isArray(decals))throw TypeError('Heraldry decals must be an array');
  const indexed=new Map();
@@ -35,37 +36,40 @@ export function heraldryOptions(decals=[]){
   }
   return{slot,options,complete:missingIds.length===0,missingIds};
  }
- return{chapter:group(CHAPTER_SLOT,IRON_HANDS_CHAPTERS),company:group(COMPANY_SLOT,IRON_HANDS_COMPANIES)};
+ const patchEntries=slot=>decals.filter(d=>d.sourcePatch==='16.0'&&d.section===slot).map(d=>({id:d.id,label:d.id.split('_Decal_').pop().replaceAll('_',' ')})).sort((a,b)=>a.label.localeCompare(b.label));
+ return{chapter:group(CHAPTER_SLOT,[...IRON_HANDS_CHAPTERS,...patchEntries(CHAPTER_SLOT)]),company:group(COMPANY_SLOT,IRON_HANDS_COMPANIES),rightChapter:group(COMPANY_SLOT,patchEntries(COMPANY_SLOT)),leftKnee:group('LEFT_GREAVE',patchEntries('LEFT_GREAVE')),rightKnee:group('RIGHT_GREAVE',patchEntries('RIGHT_GREAVE'))};
 }
 /** A choice changes only its fixed shoulder; old imported decals elsewhere are retained. */
 export function applyHeraldryChoice(appearance={},groupName,decalId,palette={},decals=[]){
- if(!['chapter','company'].includes(groupName))throw Error('Unknown heraldry group: '+groupName);
+ if(!Object.hasOwn(HERALDRY_SLOTS,groupName))throw Error('Unknown heraldry group: '+groupName);
  const group=heraldryOptions(decals)[groupName],result=structuredClone(appearance??{});
  result.decals??={};
  if(decalId===null||decalId===undefined||decalId===''){delete result.decals[group.slot];return result}
  if(!group.options.some(option=>option.id===decalId))throw Error('Decal is not available for '+groupName+': '+decalId);
  const colors={};
  for(const key of ['color','secondaryColor','tertiaryColor'])if(palette[key]!==undefined){if(typeof palette[key]!=='string'||!/^#[a-f0-9]{6}$/i.test(palette[key]))throw Error('Invalid heraldry color: '+key);colors[key]=palette[key]}
- result.decals[group.slot]={...(result.decals[group.slot]||{}),id:decalId,...colors};return result;
+ const prior=result.decals[group.slot];
+ result.decals[group.slot]={...(prior?.id===decalId?prior:{}),id:decalId,...colors};return result;
 }
 
 /** UI eligibility from the selected source-declared decal meshes; export also validates UV0 and skinning. */
 export function heraldryCompatibility(option,groupOrSlot){
- const slot=groupOrSlot==='chapter'?CHAPTER_SLOT:groupOrSlot==='company'?COMPANY_SLOT:groupOrSlot;
- if(![CHAPTER_SLOT,COMPANY_SLOT].includes(slot))throw Error('Unknown heraldry placement: '+groupOrSlot);
- const side=slot===CHAPTER_SLOT?'left':'right',title=slot===CHAPTER_SLOT?'Chapter':'Company';
+ const slot=HERALDRY_SLOTS[groupOrSlot]||groupOrSlot;
+ if(!Object.values(HERALDRY_SLOTS).includes(slot))throw Error('Unknown heraldry placement: '+groupOrSlot);
+ const side=slot.startsWith('LEFT_')?'left':'right',isKnee=slot.endsWith('_GREAVE'),part=isKnee?'greave':'pauldron';
  // These two source definitions name a left surface but bind default_ch_rpd (right) material.
  // Keep the armour selectable; do not substitute another side's UV/material projection.
  const sourceId=String(option?.sourceOptionId||option?.id||'').replace(/^astartes:/,'').replace(/:[a-f0-9]{8}$/i,'');
  const wrongSourceSide=option?.forgeAstartes&&slot===CHAPTER_SLOT&&['left_pauldron_custom_carcharodons_02','left_pauldron_custom_carcharodons_02_chain'].includes(sourceId);
 
- const fail=()=>({supported:false,carrierNames:[],reason:'Choose a blank '+side+' pauldron with an emblem area to use '+title+'.'});
+ const fail=()=>({supported:false,carrierNames:[],reason:'Choose a '+side+' '+part+' with an emblem area.'});
  if(!option||option.forgeEmpty||option.forgeUnavailable||option.isAbleToApplyDecals===false||option.explicitlyDisallowed===true)return fail();
  if(wrongSourceSide)return fail();
  if(!option.forgeAstartes&&typeof option.forgeDecalSupport?.supported==='boolean')return option.forgeDecalSupport.supported?{supported:true,carrierNames:[...(option.forgeDecalSupport.carrierNames||[])],reason:''}:fail();
  const parts=option.components?.length?option.components:[option];
  const names=[...new Set(parts.flatMap(part=>[...(part.resolvedMeshes||[]),...(part.meshes||[])]))];
- const marker=slot===CHAPTER_SLOT?/(?:^|_)(?:l|left)(?:_|$)/i:/(?:^|_)(?:r|right)(?:_|$)/i;
- const carrierNames=names.filter(name=>typeof name==='string'&&/(?:shoulder|pauldron).*_decal$/i.test(name)&&marker.test(name));
+ const marker=side==='left'?/(?:^|_)(?:l|left)(?:_|$)/i:/(?:^|_)(?:r|right)(?:_|$)/i;
+ const surface=isKnee?/(?:greave|knee|leg).*_decal$/i:/(?:shoulder|pauldron).*_decal$/i;
+ const carrierNames=names.filter(name=>typeof name==='string'&&surface.test(name)&&marker.test(name));
  return carrierNames.length?{supported:true,carrierNames,reason:''}:fail();
 }

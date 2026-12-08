@@ -7,12 +7,13 @@ const {loadBionicLibrary,MANIFEST:LEFT_BIONIC_MANIFEST}=createRequire(import.met
 const {loadIronHandsLibrary,MANIFEST:IRON_HANDS_MANIFEST,DIRECTORY:IRON_HANDS_DIRECTORY}=createRequire(import.meta.url)('../shared/iron-hands-library.cjs');
 
 const {loadAstartesLibrary,DIRECTORY:ASTARTES_DIRECTORY,MANIFEST:ASTARTES_MANIFEST}=createRequire(import.meta.url)('../shared/astartes-library.cjs');
-const {loadCustomStlLibrary,customStlSummary,DIRECTORY:CUSTOM_STL_DIRECTORY,MANIFEST:CUSTOM_STL_MANIFEST}=createRequire(import.meta.url)('../shared/custom-stl-library.cjs');
+const {loadCustomStlLibrary,customStlSummary,DIRECTORY:CUSTOM_STL_DIRECTORY,PROHA_DIRECTORY}=createRequire(import.meta.url)('../shared/custom-stl-library.cjs');
 const {inspectServoLibrary,SERVO_DIRECTORY,SERVO_MANIFEST}=createRequire(import.meta.url)('../shared/resource-library.cjs');
 
 const APP_ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const CHAOS_DIRECTORY='assets/customization/chaos-v1';
 const MODEL_ROOT='assets/characters/SM2-retail-constructors/source-v5';
+const retailUpdates=createRequire(import.meta.url)('../shared/sm2-update-library.cjs');
 const BUNDLE_FILE='bundle-manifest.json';
 export const BUNDLE_SCHEMA='iron-hands-forge-resource-bundle';
 const PROOF=['transformValidation','restSkinValidation','weightPackingValidation','skinProfileWeldValidation'];
@@ -129,8 +130,13 @@ function inspectData(dataRoot){
   if(bionics.ready){files.add(LEFT_BIONIC_MANIFEST);for(const record of bionics.classes)files.add(safeRelative(record.relativePath))}
   if(ironHands.ready){files.add(IRON_HANDS_MANIFEST);for(const record of ironHands.files)files.add(safeRelative(record.path))}
   if(servo.ready){files.add(servo.manifestPath);for(const record of servo.files)files.add(safeRelative(record.path))}
+  const update=retailUpdates.loadUpdateLibrary(root);
+  if(update.ready){
+    files.add(retailUpdates.MANIFEST);
+    for(const record of update.files)files.add(safeRelative(record.path));
+  }
   if(customStl.ready){
-    files.add(CUSTOM_STL_MANIFEST);
+    for(const manifest of customStl.manifests)files.add(manifest);
     for(const record of customStl.files){
       files.add(safeRelative(record.path));
       const glb=glbSummary(regularFile(root,record.path));
@@ -176,7 +182,7 @@ function inspectData(dataRoot){
     if(!Array.isArray(clipData.times)||!clipData.times.length||!Array.isArray(clipData.channels)||!clipData.channels.length)throw Error('Invalid motion clip: '+relative);
     files.add(relative);
   }
-  return {root,registry,paints,source,motion,assets,ironHands,servo,astartes,customStl,chaosSummary,meleeSummary,firearmSummary,classes:summaries,files:[...files].sort()};
+  return {root,registry,paints,source,motion,assets,ironHands,servo,astartes,customStl,update,chaosSummary,meleeSummary,firearmSummary,classes:summaries,files:[...files].sort()};
 }
 
 function listFiles(root){
@@ -205,14 +211,14 @@ export function bundleResources(dataRoot,outputRoot){
     const input=regularFile(data.root,relative),target=path.join(out,relative);
     fs.mkdirSync(path.dirname(target),{recursive:true});
     if(relative.endsWith('.json')){
-      const preserveCustomization=[IRON_HANDS_DIRECTORY,SERVO_DIRECTORY,ASTARTES_DIRECTORY,CUSTOM_STL_DIRECTORY,CHAOS_DIRECTORY,'assets/customization/melee-v1','assets/animations/SM2-melee','assets/customization/firearms-v1','assets/animations/SM2-firearms'].some(dir=>relative.startsWith(dir+'/'));
+      const preserveCustomization=[retailUpdates.DIRECTORY,IRON_HANDS_DIRECTORY,SERVO_DIRECTORY,ASTARTES_DIRECTORY,CUSTOM_STL_DIRECTORY,PROHA_DIRECTORY,CHAOS_DIRECTORY,'assets/customization/melee-v1','assets/animations/SM2-melee','assets/customization/firearms-v1','assets/animations/SM2-firearms'].some(dir=>relative.startsWith(dir+'/'));
       const value=preserveCustomization?readJSON(input):jsonFiles.get(relative)??sanitizeJSON(readJSON(input),data.root);assertPortableJSON(value,relative);
       // The optional subset has its own hashes. Preserve its already-portable JSON bytes.
       if(preserveCustomization)fs.copyFileSync(input,target,fs.constants.COPYFILE_EXCL);else writeAtomic(target,jsonBytes(value));
     }else fs.copyFileSync(input,target,fs.constants.COPYFILE_EXCL);
     entries.push({path:relative,bytes:fs.statSync(target).size,sha256:hashFile(target)});
   }
-  const manifest={schema:BUNDLE_SCHEMA,version:1,appVersion:readJSON(path.join(APP_ROOT,'package.json')).version,sourceGame:'Space Marine 2',gameBuild:String(data.registry.gameBuild||data.source.gameBuild||'unknown'),classIds:data.classes.map(item=>item.id),classes:data.classes,counts:{classes:data.classes.length,armorOptions:data.classes.reduce((sum,item)=>sum+item.optionCount,0),files:entries.length},files:entries,customization:{...(data.firearmSummary?{firearms:data.firearmSummary}:{}),...(data.meleeSummary?{melee:data.meleeSummary}:{}),...(data.chaosSummary?{chaos:data.chaosSummary}:{}),astartes:astartesSummary(data.astartes),customStl:customStlSummary(data.customStl),ironHands:ironHandsSummary(data.ironHands),servoPose:{ready:data.servo.ready,channels:data.servo.profile?.channels.length||0}},materialMode:'forge-preview-colours',createdAt:new Date().toISOString()};
+  const manifest={schema:BUNDLE_SCHEMA,version:1,appVersion:readJSON(path.join(APP_ROOT,'package.json')).version,sourceGame:'Space Marine 2',gameBuild:String(data.registry.gameBuild||data.source.gameBuild||'unknown'),classIds:data.classes.map(item=>item.id),classes:data.classes,counts:{classes:data.classes.length,armorOptions:data.classes.reduce((sum,item)=>sum+item.optionCount,0),files:entries.length},files:entries,customization:{...(data.update.ready?{sm2Update:{patch:'16.0',gameBuild:data.update.gameBuild,models:data.update.models.length,options:data.update.options.length}}:{}),...(data.firearmSummary?{firearms:data.firearmSummary}:{}),...(data.meleeSummary?{melee:data.meleeSummary}:{}),...(data.chaosSummary?{chaos:data.chaosSummary}:{}),astartes:astartesSummary(data.astartes),customStl:customStlSummary(data.customStl),ironHands:ironHandsSummary(data.ironHands),servoPose:{ready:data.servo.ready,channels:data.servo.profile?.channels.length||0}},materialMode:'forge-preview-colours',createdAt:new Date().toISOString()};
   writeAtomic(path.join(out,BUNDLE_FILE),jsonBytes(manifest));
   return verifyBundle(out);
 }
@@ -243,7 +249,7 @@ export function verifyBundle(bundleRoot){
   return {ok:true,schema:manifest.schema,version:manifest.version,appVersion:manifest.appVersion,root,classIds:manifest.classIds,classes:manifest.counts.classes,armorOptions:manifest.counts.armorOptions,files:paths.length,astartes:astartesSummary(data.astartes),customStl:customStlSummary(data.customStl),ironHands:ironHandsSummary(data.ironHands),servoPose:{ready:data.servo.ready,channels:data.servo.profile?.channels.length||0},bytes:manifest.files.reduce((sum,item)=>sum+item.bytes,0)};
 }
 
-if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+if(import.meta.main ?? (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))){
   try{
     const args=process.argv.slice(2);
     if(args[0]==='--verify'&&args.length===2)console.log(JSON.stringify(verifyBundle(args[1])));

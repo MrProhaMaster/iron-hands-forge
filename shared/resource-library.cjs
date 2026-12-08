@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {loadIronHandsLibrary} = require('./iron-hands-library.cjs');
 const {loadCustomStlLibrary} = require('./custom-stl-library.cjs');
+const {loadUpdateLibrary}=require('./sm2-update-library.cjs');
 const {loadAstartesLibrary} = require('./astartes-library.cjs');
 const {loadChaosLibrary,withChaosFrames} = require('./chaos-library.cjs');
 
@@ -90,7 +91,7 @@ function validGLB(file) {
   return valid;
 }
 
-function inspectResourceLibrary(dataRoot, motionBindings = {}) {
+function inspectResourceLibrary(dataRoot, motionBindings = {}, catalogSnapshot = false) {
   dataRoot = path.resolve(dataRoot);
   const missing = new Set(), issues = [];
   const readRequired = relative => {
@@ -130,6 +131,7 @@ function inspectResourceLibrary(dataRoot, motionBindings = {}) {
   let ironHands;
   try { ironHands = loadIronHandsLibrary(dataRoot); }
   catch (error) {
+    if (catalogSnapshot) throw error;
     ironHands = {ready: false, classes: [], decals: [], textures: {}};
     issues.push('The Iron Hands customization library is incomplete or corrupt: ' + error.message);
   }
@@ -142,15 +144,20 @@ function inspectResourceLibrary(dataRoot, motionBindings = {}) {
   let astartes;
   try { astartes = loadAstartesLibrary(dataRoot); }
   catch (error) {
+    if (catalogSnapshot) throw error;
     astartes = {ready:false,profiles:[],models:[],options:[]};
     issues.push('The Astartes customization library is incomplete or corrupt: ' + error.message);
   }
   let customStl;
   try { customStl = loadCustomStlLibrary(dataRoot); }
   catch (error) {
+    if (catalogSnapshot) throw error;
     customStl = {ready:false};
     issues.push('The Custom STL helmet library is incomplete or corrupt: ' + error.message);
   }
+  let update;
+  try { update=loadUpdateLibrary(dataRoot); }
+  catch (error) { if (catalogSnapshot) throw error; issues.push('The SM2 update library is incomplete: ' + error.message); }
   const configured = issues.length === 0 && readyClasses.length > 0;
 
   const requiredClips = new Set();
@@ -204,7 +211,7 @@ function inspectResourceLibrary(dataRoot, motionBindings = {}) {
   // A legacy partial library may still supply useful static armour even without every preview clip.
   const resourcesReady = configured && issues.length === 0 && bundleReady &&
     (bundled ? missing.size === 0 : [...requiredClips, 'assets/animations/motion-manifest.json'].every(relative => !missing.has(relative)));
-  return {dataRoot, armor, manifest, assets, chaos, configured, resourcesReady, bundled, ironHandsReady: ironHands.ready, servoPoseReady: servo.ready, astartesReady: astartes.ready, customStlReady: customStl.ready, profileClassIds: astartes.profiles.map(p=>p.id),
+  return {...(catalogSnapshot ? {ironHands, astartes, customStl, update} : {}), dataRoot, armor, manifest, assets, chaos, configured, resourcesReady, bundled, ironHandsReady: ironHands.ready, servoPoseReady: servo.ready, astartesReady: astartes.ready, customStlReady: customStl.ready, profileClassIds: astartes.profiles.map(p=>p.id),
     classIds: readyClasses.map(c => c.id), missingFiles: [...missing], issues};
 }
 

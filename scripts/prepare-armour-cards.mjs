@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import {Matrix4,Vector3,Quaternion,Matrix3} from '../app/web/vendor/three.module.js';
 import bionic from '../shared/left-bionic.cjs';
 import iron from '../shared/iron-hands-library.cjs';
+import retailUpdates from '../shared/sm2-update-library.cjs';
 import astartes from '../shared/astartes-library.cjs';
 import chaos from '../shared/chaos-library.cjs';
 import stl from '../shared/custom-stl-library.cjs';
@@ -22,9 +23,11 @@ const read=rel=>JSON.parse(fs.readFileSync(path.join(dataRoot,rel),'utf8'));
 const bionics=bionic.loadBionicLibrary(dataRoot), mod=astartes.loadAstartesLibrary(dataRoot);
 const chaosLibrary=chaos.loadChaosLibrary(dataRoot);
 const baseRegistry=chaos.withChaosFrames(read('production/roster/armor-options.json'),chaosLibrary);
-const registry=stl.augmentCustomStlRegistry(augmentCustomizationRegistry(astartes.augmentAstartesRegistry(
- iron.augmentIronHandsRegistry(bionic.augmentBionicRegistry(baseRegistry,bionics),
- iron.loadIronHandsLibrary(dataRoot)),mod)),stl.loadCustomStlLibrary(dataRoot));
+const update=retailUpdates.loadUpdateLibrary(dataRoot);
+const retailRegistry=retailUpdates.augmentUpdateRegistry(iron.augmentIronHandsRegistry(
+ bionic.augmentBionicRegistry(baseRegistry,bionics),iron.loadIronHandsLibrary(dataRoot)),update);
+const registry=stl.augmentCustomStlRegistry(augmentCustomizationRegistry(
+ astartes.augmentAstartesRegistry(retailRegistry,mod)),stl.loadCustomStlLibrary(dataRoot));
 const native=tpl=>path.relative(dataRoot,chaos.nativeSourcePath(dataRoot,tpl,chaosLibrary,'.glb')).split(path.sep).join('/');
 const modFile=id=>astartes.resolveAstartesModel(mod,id).glb;
 const tasks=new Map(), documents=new Map();
@@ -89,8 +92,13 @@ const tactical=registry.classes.find(c=>c.id==='PVE_PVP_SOLDIER');
 const previewRig=native(tactical.tpl);
 const headOrnament=(slot,hint)=>slot==='MODDED_SLOT_1'&&/stud|laurel|skull_vanity|challenge|lens|optic/i.test(hint);
 function modelChoices(c,option,showOnHelmet=false){
+ if(option.forgeSm2Update){
+  const model=update.byModel.get(option.forgeSm2Update.modelId);
+  return [component(model.glb,option.resolvedObjectIds)];
+ }
  if(option.forgeCustomSTL){
   const m=option.forgeCustomSTL;
+  if(m.coordinateSpace==='frame-world')return [component(m.glb,null,identity)];
   return [component(m.glb,null,new Matrix4().set(...m.headBindWorldGLTF.flat()))];
  }
  if(option.forgeAstartes){
@@ -119,15 +127,18 @@ function modelChoices(c,option,showOnHelmet=false){
  }
  return items;
 }
-const cards={};
+const incremental=process.argv.includes('--sm2-update-only');
+const cards=incremental?JSON.parse(fs.readFileSync(path.join(out,'index.json'),'utf8')).cards:{};
 for(const c of registry.classes.filter(c=>c.available)){
- const frame=cards[c.id]={};
+ const frame=cards[c.id]??={};
  for(const slot of c.slots){
-  const bucket=frame[slot.id]={};
+  const bucket=frame[slot.id]??={};
   for(const o of slot.options){
+   if(incremental&&!o.forgeSm2Update)continue;
    if(o.geometryAvailable===false||o.forgeUnavailable||!hasPartGeometry(o)||(o.equipmentActorMeshes?.length&&!o.meshes?.length))continue;
    if(o.meshes?.length&&!o.resolvedObjectIds?.length&&!o.forgeAstartes&&!o.forgeBionic&&!o.forgeCrossClass)continue;
-   const hint=(/shield|cape|cloak|backpack|powerplant|jetpack|studs?|laurels?|skull_vanity|accessory_challenge|lens|optic/i.exec([o.sourceOptionId||o.id,...(o.meshes||[])].join(' '))||[])[0]||'';
+   const casting=o.forgeCustomSTL?.coordinateSpace==='frame-world'&&slot.id.endsWith('PAULDRON');
+   const hint=casting?(['ZP06','ZP07'].includes(o.forgeCustomSTL.id)?'gorgon-casting':'proha-casting'):(/shield|cape|cloak|backpack|powerplant|jetpack|studs?|laurels?|skull_vanity|accessory_challenge|lens|optic/i.exec([o.sourceOptionId||o.id,...(o.meshes||[])].join(' '))||[])[0]||'';
    const components=modelChoices(c,o,headOrnament(slot.id,hint)).filter(part=>part.nodes.length);
    if(!components.length)throw Error('No geometry for '+[c.id,slot.id,o.id].join('/'));
    const key=JSON.stringify([slot.id,hint,components]);
